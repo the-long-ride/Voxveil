@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AiModel {
-    #[serde(rename = "spleeter-2stems", alias = "spleeter-2stems-fp16")]
+    #[serde(rename = "spleeter-2stems-fp16")]
     Spleeter,
     #[default]
     #[serde(rename = "mdx-inst-hq3")]
@@ -27,7 +27,7 @@ pub enum AiModel {
 impl AiModel {
     pub const fn id(self) -> &'static str {
         match self {
-            Self::Spleeter => "spleeter-2stems",
+            Self::Spleeter => "spleeter-2stems-fp16",
             Self::MdxInstHq3 => "mdx-inst-hq3",
         }
     }

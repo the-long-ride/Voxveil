@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-const RETIRED: &[&str] = &["htdemucs-ft-vocals-fp16", "spleeter-2stems-fp16"];
+const RETIRED: &[&str] = &["htdemucs-ft-vocals-fp16"];
 
 pub fn cleanup(root: &Path) -> Result<(), String> {
     for id in RETIRED {
@@ -24,19 +24,15 @@ mod tests {
     #[test]
     fn upgrade_removes_only_the_known_retired_directory_and_is_idempotent() {
         let root = std::env::temp_dir().join(format!("voxveil-retired-{}", std::process::id()));
-        let mut old = Vec::new();
-        for id in RETIRED {
-            let directory = root.join(id);
-            fs::create_dir_all(&directory).unwrap();
-            fs::write(directory.join("weights.onnx"), b"retired download").unwrap();
-            old.push(directory);
-        }
-        let current = root.join("spleeter-2stems");
+        let old = root.join(RETIRED[0]);
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("weights.onnx"), b"retired download").unwrap();
+        let current = root.join("spleeter-2stems-fp16");
         fs::create_dir_all(&current).unwrap();
         fs::write(current.join("vocals.onnx"), b"keep").unwrap();
         cleanup(&root).unwrap();
         cleanup(&root).unwrap();
-        assert!(old.iter().all(|directory| !directory.exists()));
+        assert!(!old.exists());
         assert_eq!(fs::read(current.join("vocals.onnx")).unwrap(), b"keep");
         fs::remove_dir_all(root).unwrap();
     }

@@ -6,7 +6,7 @@ remains false until player/relay integration. Run inference on a worker, not an
 audio callback: model loading, chunk inference and resampling allocate/block.
 
 `AiEngine::load(Model::Spleeter, 48000, model_directory, runtime_library)` loads
-the two local `*.onnx` files. `Model::MdxInstHq3` loads `mdx-inst-hq3.onnx`.
+the two local `*.fp16.onnx` files. `Model::MdxInstHq3` loads `mdx-inst-hq3.onnx`.
 Only 44.1/48 kHz interleaved stereo f32 is accepted. Pass an absolute app-owned
 runtime path; on Windows use the executable directory's `onnxruntime.dll`, never
 an unqualified DLL/PATH search. All instances must use the same runtime library.
@@ -71,7 +71,7 @@ VOXVEIL_ORT_DYLIB=/absolute/path/to/libonnxruntime.so.1.23.2 \
 
 Real-model tests default to `/home/ubuntu/voxveil-vocal-test`: `mix.wav`,
 `vocal3.wav`, `accomp.wav` (48 kHz stereo); weights under `ai/` and
-`ai/sherpa-onnx-spleeter-2stems/`. Override with `VOXVEIL_VOCAL_TEST` and
+`ai/sherpa-onnx-spleeter-2stems-fp16/`. Override with `VOXVEIL_VOCAL_TEST` and
 `VOXVEIL_AI_MODEL_DIR`. The CC BY 3.0 source is spinningmerkaba's "When You Go
 Away", https://ccmixter.org/files/jlbrock44/32876 and /32877; excerpt 00:51–01:20,
 vocal ×3 with common normalization. Model provenance/hashes are in the catalog;

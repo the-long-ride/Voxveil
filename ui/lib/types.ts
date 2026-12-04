@@ -2,7 +2,7 @@ export type ProcessingMode = 'all' | 'per-app';
 export type EngineKind = 'auto' | 'dsp' | 'ai';
 export type AudioRouteChoice = 'legacy-automatic' | 'physical-apo' | 'owned-file-playback';
 export type AudioPlaybackStatus = 'stopped' | 'loading' | 'buffering' | 'playing' | 'paused' | 'ended' | 'faulted';
-export type AiModelId = 'spleeter-2stems' | 'mdx-inst-hq3';
+export type AiModelId = 'spleeter-2stems-fp16' | 'mdx-inst-hq3';
 export interface AiPreferences { model: AiModelId; systemWide: boolean }
 export type SystemAiStatus = 'off' | 'buffering' | 'running' | 'dsp-selected' | 'model-unsupported' | 'unavailable' | 'fell-behind' | 'failed' | 'apo-active';
 export type ClassicSuppressionProfile = 'music-preservation' | 'balanced' | 'strong';

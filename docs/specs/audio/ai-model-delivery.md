@@ -5,7 +5,7 @@
 Windows packages bundle both approved AI models: MDX HQ3 defaults to player use,
 while the opt-in system-wide relay always uses Spleeter. Build-time acquisition
 uses catalog-pinned URLs and verifies SHA-256 and size limits. The models add about
-143 MB; binaries are never committed to git. When bundled files are missing or
+106 MB; binaries are never committed to git. When bundled files are missing or
 invalid, explicit user-initiated download to local application data is the fallback.
 
 ## User flow

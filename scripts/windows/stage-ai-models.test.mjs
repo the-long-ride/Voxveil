@@ -37,7 +37,7 @@ test('stages all three pinned files as Tauri resources and into portable package
   await mkdir(destination);
   const resources = await stageModels({ ...f, destination });
   assert.equal(f.calls.length, 3);
-  assert.deepEqual(f.catalog.models.map((model) => model.id).sort(), ['mdx-inst-hq3', 'spleeter-2stems']);
+  assert.deepEqual(f.catalog.models.map((model) => model.id).sort(), ['mdx-inst-hq3', 'spleeter-2stems-fp16']);
   for (const model of f.catalog.models) for (const file of model.files) {
     const expected = f.payloads.get(file.downloadUrl);
     assert.deepEqual(await readFile(path.join(resources, model.id, file.fileName)), expected);

@@ -4,12 +4,12 @@ import { createVoxveilClient } from '../../lib/tauri';
 import type { AiModelDownloadProgress, AiModelId, AiModelStatus } from '../../lib/types';
 
 const PREVIEW_STATUS: AiModelStatus = {
-  id: 'spleeter-2stems',
-  displayName: 'Spleeter 2-stems FP32',
-  approximateSizeMb: 76,
+  id: 'spleeter-2stems-fp16',
+  displayName: 'Spleeter 2-stems FP16',
+  approximateSizeMb: 40,
   license: 'MIT',
-  source: 'csukuangfj/sherpa-onnx-spleeter-2stems',
-  sourceRevision: '7001ba316a615cacddb3f9ef3ec416661a277e26',
+  source: 'csukuangfj/sherpa-onnx-spleeter-2stems-fp16',
+  sourceRevision: '93ba771920ade509f8cbd6825b1a90856c797e08',
   attribution: 'Spleeter by Deezer Research; ONNX conversion by sherpa-onnx/k2-fsa.',
   installed: false,
   runtimeAvailable: false,

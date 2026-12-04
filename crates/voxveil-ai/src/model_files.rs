@@ -26,7 +26,7 @@ pub(super) fn read_verified(
     directory: &Path,
 ) -> Result<Vec<Vec<u8>>, SeparationError> {
     let id = match model {
-        Model::Spleeter => "spleeter-2stems",
+        Model::Spleeter => "spleeter-2stems-fp16",
         Model::MdxInstHq3 => "mdx-inst-hq3",
     };
     let catalog: Catalog = serde_json::from_str(include_str!("../../../tauri/models/catalog.json"))

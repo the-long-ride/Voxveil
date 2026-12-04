@@ -77,7 +77,7 @@ fn write_download(paths: &storage_files::ModelPaths, model: &catalog::ModelDescr
 #[test]
 fn bundled_models_are_ready_without_receipts_or_downloads_and_cannot_be_removed() {
     assert_eq!(catalog::DEFAULT_MODEL_ID, "mdx-inst-hq3");
-    for id in ["spleeter-2stems", "mdx-inst-hq3"] {
+    for id in ["spleeter-2stems-fp16", "mdx-inst-hq3"] {
         let fixture = Fixture::new();
         let model = descriptor(id);
         assert!(model.bundled_by_default);
@@ -98,7 +98,7 @@ fn bundled_models_are_ready_without_receipts_or_downloads_and_cannot_be_removed(
 #[test]
 fn absent_resources_use_verified_downloads_and_allow_removal() {
     let fixture = Fixture::new();
-    let model = descriptor("spleeter-2stems");
+    let model = descriptor("spleeter-2stems-fp16");
     assert!(!fixture.resolve(&model).installed);
     let downloaded = fixture.paths("downloads", &model);
     write_download(&downloaded, &model);
@@ -119,7 +119,7 @@ fn absent_resources_use_verified_downloads_and_allow_removal() {
 
 #[test]
 fn corrupt_empty_oversized_or_partial_bundles_never_enable_ai_and_can_fall_back() {
-    for id in ["spleeter-2stems", "mdx-inst-hq3"] {
+    for id in ["spleeter-2stems-fp16", "mdx-inst-hq3"] {
         let fixture = Fixture::new();
         let model = descriptor(id);
         let resources = fixture.paths("resources", &model);
@@ -195,7 +195,7 @@ fn invalid_resource_paths_fall_back_to_downloads_without_skipping_verification()
 #[cfg(windows)]
 #[test]
 fn bundled_file_sharing_violations_fall_back_to_verified_downloads() {
-    for id in ["spleeter-2stems", "mdx-inst-hq3"] {
+    for id in ["spleeter-2stems-fp16", "mdx-inst-hq3"] {
         let fixture = Fixture::new();
         let model = descriptor(id);
         let bundled = fixture.paths("resources", &model);

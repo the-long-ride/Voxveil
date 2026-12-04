@@ -22,8 +22,8 @@ This source tree contains:
 ### AI separation
 
 Windows packages bundle UVR MDX Inst HQ3 (the default player model, about 67 MB)
-and Spleeter 2-stems FP32 (the system-wide model, about 76 MB), adding about
-**143 MB** of model weights. AI works on first launch without a model download.
+and Spleeter 2-stems FP16 (the system-wide model, about 40 MB), adding about
+**106 MB** of model weights. AI works on first launch without a model download.
 Existing saved player selections are preserved. Both use
 MIT-licensed weights; retain Deezer/Spleeter and Ultimate Vocal Remover (UVR)
 credits. ONNX Runtime is MIT; full licenses and attribution are in

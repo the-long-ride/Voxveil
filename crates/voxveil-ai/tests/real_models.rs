@@ -26,7 +26,7 @@ fn evaluate(model: Model) {
         std::env::var_os("VOXVEIL_VOCAL_TEST").unwrap_or("/home/ubuntu/voxveil-vocal-test".into()),
     );
     let default = match model {
-        Model::Spleeter => root.join("ai/sherpa-onnx-spleeter-2stems"),
+        Model::Spleeter => root.join("ai/sherpa-onnx-spleeter-2stems-fp16"),
         Model::MdxInstHq3 => root.join("ai"),
     };
     let directory = std::env::var_os("VOXVEIL_AI_MODEL_DIR")
