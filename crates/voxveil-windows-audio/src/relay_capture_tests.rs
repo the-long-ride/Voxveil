@@ -31,17 +31,23 @@ fn clock_metadata_errors_do_not_mean_audio_was_lost() {
 }
 
 #[test]
-fn real_losses_and_position_jumps_resync_but_idle_resume_does_not() {
-    for (position, flagged) in [(480, true), (600, false), (10_000, false), (0, false)] {
+fn known_losses_continue_ai_but_unrecoverable_jumps_resync() {
+    for (position, flagged) in [(480, true), (600, false), (10_000, false)] {
         let mut timeline = CaptureTimeline::default();
         timeline.observe(0, 480, false, false, false);
         let loss = timeline.observe(position, 480, flagged, false, false);
-        assert!(loss.resync_ai && loss.reset_clock);
+        assert!(!loss.resync_ai && loss.reset_clock);
         assert!(
             !timeline
                 .observe(position + 480, 480, false, false, false)
                 .resync_ai
         );
+    }
+    for position in [0, 20_000] {
+        let mut timeline = CaptureTimeline::default();
+        timeline.observe(0, 480, false, false, false);
+        let loss = timeline.observe(position, 480, false, false, false);
+        assert!(loss.resync_ai && loss.reset_clock);
     }
     let mut timeline = CaptureTimeline::default();
     timeline.observe(99_000, 480, false, false, false);

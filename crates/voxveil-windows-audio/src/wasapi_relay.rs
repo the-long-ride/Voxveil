@@ -8,7 +8,8 @@ use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus};
 use wasapi::{Device, DeviceEnumerator, Direction, SampleType, StreamMode};
 
 use crate::relay_buffer::{
-    CaptureTimeline, DEVICE_BUFFER_MS, FRAME_BYTES, MAX_CAPTURE_FRAMES, RelayBuffer, RenderClock,
+    CaptureTimeline, DEVICE_BUFFER_MS, FRAME_BYTES, MAX_CAPTURE_FRAMES,
+    MAX_KNOWN_CAPTURE_GAP_FRAMES, RelayBuffer, RenderClock,
 };
 use crate::relay_engine::{RelayCommand, RelayRuntimeState, RelaySpec};
 use crate::relay_idle::IdleCapture;
@@ -149,7 +150,7 @@ fn run_relay_worker_inner(
     let sample_rate = source_format.get_samplespersec();
     let mut queue = RelayBuffer::new(render_capacity, sample_rate);
     let mut capture_buffer = vec![0_u8; MAX_CAPTURE_FRAMES * FRAME_BYTES];
-    let mut gap_buffer = vec![0_u8; MAX_CAPTURE_FRAMES * FRAME_BYTES];
+    let mut gap_buffer = vec![0_u8; MAX_KNOWN_CAPTURE_GAP_FRAMES * FRAME_BYTES];
     let mut processor = RelayProcessor::new(sample_rate, initial_vocal_level, initial_profile, ai);
 
     render

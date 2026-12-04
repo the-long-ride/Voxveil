@@ -8,6 +8,8 @@ use clock::{ClockPosition, DriftTracker};
 
 pub(crate) const FRAME_BYTES: usize = 8;
 pub(crate) const MAX_CAPTURE_FRAMES: usize = 4096;
+// Capture holes up to about 200 ms at 48 kHz can be represented exactly as silence.
+pub(crate) const MAX_KNOWN_CAPTURE_GAP_FRAMES: usize = 9_600;
 pub(crate) const DEVICE_BUFFER_MS: usize = 100;
 const RESERVE_MS: usize = 64;
 const MIN_QUEUE_LIMIT_FRAMES: usize = 8192;
@@ -42,9 +44,16 @@ impl CaptureTimeline {
         let previous_end = self.next_frame;
         let gap = self.missing_frames(position, frames, discontinuity, timestamp_error);
         let jumped = !timestamp_error && previous_end.is_some_and(|expected| expected != position);
+        let unrecoverable_jump = !timestamp_error
+            && previous_end.is_some_and(|expected| {
+                position < expected
+                    || position
+                        .checked_sub(expected)
+                        .is_some_and(|missing| missing > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+            });
         CaptureUpdate {
             gap,
-            resync_ai: !first && !resumed && (discontinuity || jumped),
+            resync_ai: !first && !resumed && unrecoverable_jump,
             reset_clock: first || resumed || discontinuity || timestamp_error || jumped,
             first,
             previous_end,
@@ -71,9 +80,10 @@ impl CaptureTimeline {
             return 0;
         }
 
-        // A flag alone gives no gap length. Rebase on backwards or implausibly large jumps.
+        // A flag alone gives no gap length. Rebase on backwards or implausibly large jumps;
+        // smaller known holes are represented as silence without restarting the stream.
         match position.checked_sub(expected) {
-            Some(gap) if gap <= MAX_CAPTURE_FRAMES as u64 => gap as usize,
+            Some(gap) if gap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64 => gap as usize,
             _ => 0,
         }
     }
