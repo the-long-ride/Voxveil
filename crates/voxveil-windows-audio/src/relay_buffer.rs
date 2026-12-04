@@ -22,6 +22,7 @@ pub(crate) struct CaptureTimeline {
 
 pub(crate) struct CaptureUpdate {
     pub gap: usize,
+    pub overlap: usize,
     pub resync_ai: bool,
     pub reset_clock: bool,
     pub first: bool,
@@ -43,16 +44,23 @@ impl CaptureTimeline {
         }
         let previous_end = self.next_frame;
         let gap = self.missing_frames(position, frames, discontinuity, timestamp_error);
+        let overlap = previous_end
+            .and_then(|expected| expected.checked_sub(position))
+            .filter(|overlap| *overlap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+            .unwrap_or(0) as usize;
         let jumped = !timestamp_error && previous_end.is_some_and(|expected| expected != position);
         let unrecoverable_jump = !timestamp_error
             && previous_end.is_some_and(|expected| {
-                position < expected
-                    || position
-                        .checked_sub(expected)
-                        .is_some_and(|missing| missing > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+                position
+                    .checked_sub(expected)
+                    .map(|missing| missing > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+                    .unwrap_or_else(|| {
+                        expected - position > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64
+                    })
             });
         CaptureUpdate {
             gap,
+            overlap,
             resync_ai: !first && !resumed && unrecoverable_jump,
             reset_clock: first || resumed || discontinuity || timestamp_error || jumped,
             first,

@@ -43,12 +43,16 @@ fn known_losses_continue_ai_but_unrecoverable_jumps_resync() {
                 .resync_ai
         );
     }
-    for position in [0, 20_000] {
-        let mut timeline = CaptureTimeline::default();
-        timeline.observe(0, 480, false, false, false);
-        let loss = timeline.observe(position, 480, false, false, false);
-        assert!(loss.resync_ai && loss.reset_clock);
-    }
+    let mut timeline = CaptureTimeline::default();
+    timeline.observe(0, 480, false, false, false);
+    let overlap = timeline.observe(0, 480, false, false, false);
+    assert!(!overlap.resync_ai && overlap.reset_clock);
+    assert_eq!(overlap.overlap, 480);
+
+    let mut timeline = CaptureTimeline::default();
+    timeline.observe(0, 480, false, false, false);
+    let loss = timeline.observe(20_000, 480, false, false, false);
+    assert!(loss.resync_ai && loss.reset_clock);
     let mut timeline = CaptureTimeline::default();
     timeline.observe(99_000, 480, false, false, false);
     let resume = timeline.observe(2_000_000, 480, true, false, true);

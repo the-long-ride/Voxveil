@@ -227,6 +227,7 @@ fn run_relay_worker_inner(
                 idle.captured(std::time::Instant::now()),
             );
             let gap = update.gap;
+            let overlap = update.overlap.min(read_frames);
             if update.reset_clock {
                 queue.reset_drift();
             } else {
@@ -239,12 +240,14 @@ fn run_relay_worker_inner(
                 }
                 queue.push_capture(buffer);
             }
-            let buffer = &mut capture_buffer[..read_frames * FRAME_BYTES];
-            if let Err(error) = processor.process(buffer, info.flags.silent) {
-                break 'relay Err(error.to_string());
+            let buffer = &mut capture_buffer[overlap * FRAME_BYTES..read_frames * FRAME_BYTES];
+            if !buffer.is_empty() {
+                if let Err(error) = processor.process(buffer, info.flags.silent) {
+                    break 'relay Err(error.to_string());
+                }
+                queue.push_capture(buffer);
             }
-            queue.push_capture(buffer);
-            captured_frames += read_frames;
+            captured_frames += read_frames - overlap;
         }
 
         if processor.status != SystemAiStatus::Off {
