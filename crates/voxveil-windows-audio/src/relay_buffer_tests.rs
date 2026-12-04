@@ -291,13 +291,9 @@ fn sustained_overrun_drops_old_whole_frames_before_capacity_growth() {
     let newer = [2; MAX_CAPTURE_FRAMES * FRAME_BYTES];
     buffer.push_capture(&older);
     buffer.push_capture(&newer);
-    assert_eq!(buffer.queued_frames(), MIN_QUEUE_LIMIT_FRAMES);
+    assert_eq!(buffer.queued_frames(), buffer.reserve + 2 * MAX_CAPTURE_FRAMES);
     assert_eq!(buffer.bytes.capacity(), capacity);
-    assert!(
-        buffer
-            .bytes
-            .iter()
-            .copied()
-            .eq(older.into_iter().chain(newer))
-    );
+    let start = buffer.reserve * FRAME_BYTES;
+    assert!(buffer.bytes.range(..start).all(|byte| *byte == 0));
+    assert!(buffer.bytes.range(start..).copied().eq(older.into_iter().chain(newer)));
 }
