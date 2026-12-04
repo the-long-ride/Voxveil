@@ -44,7 +44,9 @@ impl CaptureTimeline {
         }
         let previous_end = self.next_frame;
         let gap = self.missing_frames(position, frames, discontinuity, timestamp_error);
-        let overlap = previous_end
+        let overlap = (!timestamp_error)
+            .then_some(previous_end)
+            .flatten()
             .and_then(|expected| expected.checked_sub(position))
             .filter(|overlap| *overlap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
             .unwrap_or(0) as usize;
@@ -80,9 +82,18 @@ impl CaptureTimeline {
         }
 
         let previous_end = self.next_frame;
-        self.next_frame = position.checked_add(frames as u64);
+        let packet_end = position.checked_add(frames as u64);
         let Some(expected) = previous_end else {
+            self.next_frame = packet_end;
             return 0;
+        };
+        let overlap = expected.saturating_sub(position);
+        self.next_frame = if position < expected
+            && overlap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64
+        {
+            Some(expected.max(packet_end.unwrap_or(expected)))
+        } else {
+            packet_end
         };
         if !discontinuity && position == expected {
             return 0;

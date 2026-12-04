@@ -26,6 +26,7 @@ fn clock_metadata_errors_do_not_mean_audio_was_lost() {
     let invalid = timeline.observe(0, 480, false, true, false);
     assert!(invalid.reset_clock);
     assert!(!invalid.resync_ai);
+    assert_eq!(invalid.overlap, 0);
     assert!(!timeline.observe(10_960, 480, false, false, false).resync_ai);
     assert!(!timeline.observe(11_440, 480, false, false, false).resync_ai);
 }
@@ -48,6 +49,9 @@ fn known_losses_continue_ai_but_unrecoverable_jumps_resync() {
     let overlap = timeline.observe(0, 480, false, false, false);
     assert!(!overlap.resync_ai && overlap.reset_clock);
     assert_eq!(overlap.overlap, 480);
+    let after = timeline.observe(480, 480, false, false, false);
+    assert_eq!(after.overlap, 0);
+    assert!(!after.resync_ai);
 
     let mut timeline = CaptureTimeline::default();
     timeline.observe(0, 480, false, false, false);
