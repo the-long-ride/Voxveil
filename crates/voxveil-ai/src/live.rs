@@ -1,15 +1,15 @@
 use crate::{
+    player::{mix_sample, AiPlaybackConfig},
     WindowedAi,
-    player::{AiPlaybackConfig, mix_sample},
 };
 use std::{
     collections::VecDeque,
     sync::{
-        Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TryRecvError},
+        Arc,
     },
-    thread::{self, JoinHandle},
+    thread,
     time::Duration,
 };
 
@@ -35,14 +35,13 @@ mod window;
 
 pub use engine::WindowEngine;
 use timing::Timing;
-use window::{StemFrame, WindowJob, WorkerMessage, process_window, send};
+use window::{process_window, send, StemFrame, WindowJob, WorkerMessage};
 
 pub struct LiveAi {
     input: SyncSender<WindowJob>,
     output: Receiver<WorkerMessage>,
     cancel: Arc<AtomicBool>,
     pending: Arc<AtomicUsize>,
-    worker: Option<JoinHandle<()>>,
     stems: VecDeque<StemFrame>,
     history: VecDeque<f32>,
     history_start: usize,
@@ -97,7 +96,7 @@ impl LiveAi {
         let pending = Arc::new(AtomicUsize::new(0));
         let c = Arc::clone(&cancel);
         let p = Arc::clone(&pending);
-        let worker = thread::spawn(move || {
+        thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut engine = load()?;
                 if !send(&sender, WorkerMessage::Ready, &c) {
@@ -138,7 +137,6 @@ impl LiveAi {
             output,
             cancel,
             pending,
-            worker: Some(worker),
             stems: VecDeque::new(),
             history: VecDeque::new(),
             history_start: 0,
@@ -267,7 +265,6 @@ impl LiveAi {
 impl Drop for LiveAi {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        drop(self.worker.take());
     }
 }
 

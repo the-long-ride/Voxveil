@@ -9,10 +9,10 @@ pub(crate) struct Timing {
 impl Timing {
     pub(crate) fn production(rate: usize) -> Self {
         Self {
-            step: rate,
-            tail_guard: rate / 4,
-            crossfade: rate / 10,
-            compute_headroom: rate / 2,
+            step: rate / 2,
+            tail_guard: rate / 10,
+            crossfade: rate / 20,
+            compute_headroom: rate * 3 / 10,
         }
     }
 

@@ -25,12 +25,12 @@ delayed input. On backend failure discard the engine; no silent dry fallback.
 
 `WindowedAi` exposes one fixed-size model-window inference without the file/player
 chunking queue. `live::LiveAi` uses it for the system-wide relay: at 48 kHz it
-starts an overlapping full Spleeter window every 1.0 s, consumes only the recent
-1.0 s segment, protects the last 250 ms of model context, crossfades adjacent
-segments over 100 ms, and reserves 500 ms for inference. The resulting fixed AI
-delay is 1.85 s before WASAPI device/reserve buffering. This keeps the same
-offline/hash-pinned weights and quality model, but repeats inference about twelve
-times as often as processing each window once.
+starts an overlapping full Spleeter window every 500 ms, consumes only the
+recent 500 ms segment, protects the last 100 ms of model context, crossfades
+adjacent segments over 50 ms, and reserves 300 ms for inference. The resulting
+fixed AI delay is 0.95 s before WASAPI device/reserve buffering. This keeps the
+same offline/hash-pinned weights and quality model, but repeats inference about
+twenty-four times as often as processing each window once.
 
 ## Runtime decision and live measurements
 
@@ -47,8 +47,11 @@ drain (but exclude loading). MDX RTF was previously measured at 1.103, so **MDX
 did not sustain real time on that VM**; extra buffering alone cannot fix sustained
 throughput. Keep it optional. On this 4-vCPU Linux development VM, one parallel
 Spleeter window took about 0.17–0.22 s in release mode, and the live overlapping
-scheduler sustained the 1.0 s cadence for the full 29 s vocal-song fixture with
-its 1.85 s fixed delay.
+scheduler sustained the 500 ms cadence for the full 29 s vocal-song fixture with
+its 0.95 s fixed delay, using about 111% of one core (28% of the 4-vCPU VM).
+A 250 ms cadence completed an otherwise-idle trial, but it doubles that sustained
+CPU cost and missed a deadline when the VM was compile-loaded, so 500 ms is the
+robust cadence this implementation uses.
 
 ## Tests
 

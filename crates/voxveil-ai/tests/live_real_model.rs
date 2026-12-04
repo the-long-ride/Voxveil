@@ -3,7 +3,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use voxveil_ai::{Model, live::LiveAi, player::AiPlaybackConfig};
+use voxveil_ai::{live::LiveAi, player::AiPlaybackConfig, Model};
 
 fn read(path: &std::path::Path) -> Vec<f32> {
     let mut reader = hound::WavReader::open(path).unwrap();
@@ -37,6 +37,11 @@ fn spleeter_live_overlapping_windows_keep_up_and_render_real_song() {
     input.extend(std::iter::repeat_n(0.0, 48000 * 2 * 4));
     let load_start = Instant::now();
     let mut ai = LiveAi::new(config, 48000);
+    while !ai.is_ready() {
+        ai.process(&[], 0).unwrap();
+        assert!(load_start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(1));
+    }
     let load_seconds = load_start.elapsed().as_secs_f64();
     let packet = 480 * 2;
     let mut output = Vec::with_capacity(input.len());

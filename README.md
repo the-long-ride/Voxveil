@@ -33,8 +33,8 @@ Auto uses ready AI for 44.1/48 kHz files, otherwise Classic DSP. System-wide AI
 requires the separate **Use AI for system-wide audio** opt-in, always uses Spleeter
 independently of the player selection, and
 applies to the WASAPI relay, not physical APOs. It runs overlapping full-size
-Spleeter windows once per second and consumes their recent tails, reducing the
-fixed AI delay to 1.85 seconds (about 2.0 seconds with device/reserve buffering)
+Spleeter windows every 500 ms and consumes their recent tails, reducing the
+fixed AI delay to 0.95 seconds (about 1.1 seconds with device/reserve buffering)
 at the cost of repeated inference. **video and games can still be noticeably out
 of sync**. Stems stay separate for live slider
 changes. Real capture discontinuities restart AI buffering; startup flags and
