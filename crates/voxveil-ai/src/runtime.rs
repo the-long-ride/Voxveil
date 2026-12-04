@@ -1,5 +1,8 @@
 use crate::{Model, spectral::Spectral};
-use ort::{session::Session, value::Tensor};
+use ort::{
+    session::{builder::GraphOptimizationLevel, Session},
+    value::Tensor,
+};
 use std::path::Path;
 use voxveil_model_api::SeparationError;
 #[path = "model_files.rs"]
@@ -194,7 +197,7 @@ mod windows_diagnostic_tests {
         let native_frames = Model::Spleeter.native_chunk_frames();
         let native = resample::convert(input, 48000, 44100, native_frames).unwrap();
         stats("native_44k", &native);
-        let mut onnx = OnnxModel::load(Model::Spleeter, &directory, &runtime).unwrap();
+        let onnx = OnnxModel::load(Model::Spleeter, &directory, &runtime).unwrap();
         let spectra = onnx.spectral.analyze(&native);
         stats("spectra_real", &spectra.iter().map(|z| z.re).collect::<Vec<_>>());
         stats("spectra_mag", &spectra.iter().map(|z| z.norm()).collect::<Vec<_>>());
@@ -210,9 +213,31 @@ mod windows_diagnostic_tests {
         }
         stats("model_input", &magnitude);
         let shape = [2, 1, frames, bins];
-        let vocals = infer(&mut onnx.sessions[0], &shape, magnitude.clone()).unwrap();
-        let accompaniment = infer(&mut onnx.sessions[1], &shape, magnitude).unwrap();
-        stats("raw_vocal_output", &vocals);
-        stats("raw_accompaniment_output", &accompaniment);
+        let available = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+        let default_threads = (available / 2).clamp(1, 4);
+        println!("available_parallelism={available} default_threads={default_threads}");
+        let verified = model_files::read_verified(Model::Spleeter, &directory).unwrap();
+        for (name, optimization, threads) in [
+            ("default", None, default_threads),
+            ("single_thread", None, 1),
+            ("optimization_disabled", Some(GraphOptimizationLevel::Disable), default_threads),
+        ] {
+            let mut sessions = Vec::new();
+            for bytes in &verified {
+                let builder = Session::builder()
+                    .and_then(|builder| builder.with_intra_threads(threads))
+                    .and_then(|builder| builder.with_inter_threads(1))
+                    .unwrap();
+                let builder = match optimization {
+                    Some(level) => builder.with_optimization_level(level).unwrap(),
+                    None => builder,
+                };
+                sessions.push(builder.commit_from_memory(bytes).unwrap());
+            }
+            let vocals = infer(&mut sessions[0], &shape, magnitude.clone()).unwrap();
+            let accompaniment = infer(&mut sessions[1], &shape, magnitude.clone()).unwrap();
+            stats(&format!("raw_vocal_output_{name}"), &vocals);
+            stats(&format!("raw_accompaniment_output_{name}"), &accompaniment);
+        }
     }
 }
