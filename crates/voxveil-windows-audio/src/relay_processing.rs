@@ -1,9 +1,79 @@
-use crate::relay_ai_load::SharedAiLoad;
 use crate::sample::process_capture_f32le_stereo;
-use std::sync::Arc;
-use voxveil_ai::live::{LiveAi, LiveError, WindowEngine};
+use std::sync::{Arc, Condvar, Mutex};
+use voxveil_ai::{
+    live::{LiveAi, LiveError, SharedWindowEngine, WindowEngine},
+    player::AiPlaybackConfig,
+    WindowedAi,
+};
 use voxveil_dsp::SpectralCenterSuppressor;
 use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
+
+struct SharedAiLoad {
+    config: AiPlaybackConfig,
+    rate: u32,
+    state: Mutex<Option<Result<SharedWindowEngine, String>>>,
+    ready: Condvar,
+}
+
+impl SharedAiLoad {
+    fn start(config: AiPlaybackConfig, rate: u32) -> Arc<Self> {
+        let shared = Arc::new(Self {
+            config,
+            rate,
+            state: Mutex::new(None),
+            ready: Condvar::new(),
+        });
+        Self::spawn_load(&shared);
+        shared
+    }
+
+    fn spawn_load(shared: &Arc<Self>) {
+        let loading = Arc::clone(shared);
+        let config = shared.config.clone();
+        let rate = shared.rate;
+        std::thread::spawn(move || {
+            let result = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
+                .map(SharedWindowEngine::new)
+                .map_err(|e| format!("AI runtime/model load failed: {e:?}"));
+            if let Ok(mut state) = loading.state.lock() {
+                *state = Some(result);
+                loading.ready.notify_all();
+            }
+        });
+    }
+
+    fn is_ready(&self) -> bool {
+        self.state
+            .lock()
+            .map(|state| matches!(&*state, Some(Ok(_))))
+            .unwrap_or(false)
+    }
+
+    fn wait_ready(self: &Arc<Self>) -> Result<SharedWindowEngine, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "AI model load state was poisoned".to_string())?;
+        loop {
+            match state.as_ref() {
+                Some(Ok(engine)) => return Ok(engine.clone()),
+                Some(Err(error)) => {
+                    let error = error.clone();
+                    *state = None;
+                    drop(state);
+                    Self::spawn_load(self);
+                    return Err(error);
+                }
+                None => {
+                    state = self
+                        .ready
+                        .wait(state)
+                        .map_err(|_| "AI model load state was poisoned".to_string())?;
+                }
+            }
+        }
+    }
+}
 
 pub(crate) struct RelayProcessor {
     dsp: SpectralCenterSuppressor,
@@ -14,15 +84,6 @@ pub(crate) struct RelayProcessor {
     last: [f32; 2],
     fade: usize,
     log_path: Option<std::path::PathBuf>,
-    logged_ai_ready: bool,
-    logged_ai_running: bool,
-    logged_ai_output: bool,
-    logged_capture_input: bool,
-    logged_capture_lost: bool,
-    capture_zero_frames: usize,
-    logged_ai_output_lost: bool,
-    ai_output_zero_frames: usize,
-    silence_threshold_frames: usize,
 }
 impl RelayProcessor {
     pub fn fill_idle(
@@ -58,7 +119,7 @@ impl RelayProcessor {
     ) -> Self {
         let ai_factory = options.config.map(|config| {
             let window = config.model.latency_frames(rate);
-            let shared = SharedAiLoad::start(config, rate, options.log_path.clone());
+            let shared = SharedAiLoad::start(config, rate);
             Box::new(move || {
                 let ready = shared.is_ready();
                 let loading = Arc::clone(&shared);
@@ -88,15 +149,6 @@ impl RelayProcessor {
             last: [0.0; 2],
             fade: 0,
             log_path: options.log_path,
-            logged_ai_ready: false,
-            logged_ai_running: false,
-            logged_ai_output: false,
-            logged_capture_input: false,
-            logged_capture_lost: false,
-            capture_zero_frames: 0,
-            logged_ai_output_lost: false,
-            ai_output_zero_frames: 0,
-            silence_threshold_frames: rate as usize * 2,
         }
     }
     pub fn set_level(&mut self, level: u8) {
@@ -151,29 +203,6 @@ impl RelayProcessor {
         self.fade = 256;
     }
     pub fn process(&mut self, bytes: &mut [u8], silent: bool) -> Result<(), String> {
-        if !silent {
-            if bytes.iter().any(|byte| *byte != 0) {
-                self.capture_zero_frames = 0;
-                if !self.logged_capture_input {
-                    self.logged_capture_input = true;
-                    crate::relay_ai_log::event(
-                        self.log_path.as_deref(),
-                        "relay capture input became non-silent",
-                        "processing captured samples",
-                    );
-                }
-            } else if self.logged_capture_input && !self.logged_capture_lost {
-                self.capture_zero_frames += bytes.len() / crate::relay_buffer::FRAME_BYTES;
-                if self.capture_zero_frames >= self.silence_threshold_frames {
-                    self.logged_capture_lost = true;
-                    crate::relay_ai_log::event(
-                        self.log_path.as_deref(),
-                        "relay capture input returned to silence",
-                        "capture samples are zero",
-                    );
-                }
-            }
-        }
         let pcm: Vec<f32> = if self.ai.is_some() {
             bytes
                 .chunks_exact(4)
@@ -196,48 +225,11 @@ impl RelayProcessor {
         if let Some(ai) = self.ai.as_mut() {
             match ai.process(&pcm, self.level) {
                 Ok((mixed, buffering)) => {
-                    if ai.is_ready() && !self.logged_ai_ready {
-                        self.logged_ai_ready = true;
-                        crate::relay_ai_log::event(
-                            self.log_path.as_deref(),
-                            "AI inference engine ready",
-                            "feeding live capture",
-                        );
-                    }
                     self.status = if buffering {
                         SystemAiStatus::Buffering
                     } else {
                         SystemAiStatus::Running
                     };
-                    if !buffering && !self.logged_ai_running {
-                        self.logged_ai_running = true;
-                        crate::relay_ai_log::event(
-                            self.log_path.as_deref(),
-                            "AI fixed-delay output started",
-                            "relay status running",
-                        );
-                    }
-                    if mixed.iter().any(|sample| sample.abs() > 1e-5) {
-                        self.ai_output_zero_frames = 0;
-                        if !self.logged_ai_output {
-                            self.logged_ai_output = true;
-                            crate::relay_ai_log::event(
-                                self.log_path.as_deref(),
-                                "AI output became non-silent",
-                                "writing mixed stems",
-                            );
-                        }
-                    } else if self.logged_ai_output && !self.logged_ai_output_lost {
-                        self.ai_output_zero_frames += mixed.len() / 2;
-                        if self.ai_output_zero_frames >= self.silence_threshold_frames {
-                            self.logged_ai_output_lost = true;
-                            crate::relay_ai_log::event(
-                                self.log_path.as_deref(),
-                                "AI output returned to silence",
-                                "mixed stems are zero",
-                            );
-                        }
-                    }
                     for (target, sample) in bytes.chunks_exact_mut(4).zip(mixed) {
                         target.copy_from_slice(&sample.to_le_bytes());
                     }

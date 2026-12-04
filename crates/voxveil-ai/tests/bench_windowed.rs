@@ -37,6 +37,9 @@ fn spleeter_windowed_inference_time() {
         let output = ai.separate_window(window).unwrap();
         let elapsed = start.elapsed().as_secs_f64();
         assert_eq!(output.len(), window.len());
+        let energy = output.iter().map(|sample| (*sample as f64).powi(2)).sum::<f64>()
+            / output.len() as f64;
+        println!("window {index}: seconds={elapsed:.3} mean_square={energy:.6}");
         times.push(elapsed);
     }
     println!("window_seconds={times:?}");
