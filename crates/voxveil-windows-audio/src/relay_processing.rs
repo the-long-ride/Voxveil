@@ -1,94 +1,9 @@
+use crate::relay_ai_load::SharedAiLoad;
 use crate::sample::process_capture_f32le_stereo;
-use std::sync::{Arc, Condvar, Mutex};
-use voxveil_ai::{
-    live::{LiveAi, LiveError, SharedWindowEngine, WindowEngine},
-    player::AiPlaybackConfig,
-    WindowedAi,
-};
+use std::sync::Arc;
+use voxveil_ai::live::{LiveAi, LiveError, WindowEngine};
 use voxveil_dsp::SpectralCenterSuppressor;
 use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
-
-struct SharedAiLoad {
-    config: AiPlaybackConfig,
-    rate: u32,
-    log_path: Option<std::path::PathBuf>,
-    state: Mutex<Option<Result<SharedWindowEngine, String>>>,
-    ready: Condvar,
-}
-
-impl SharedAiLoad {
-    fn start(
-        config: AiPlaybackConfig,
-        rate: u32,
-        log_path: Option<std::path::PathBuf>,
-    ) -> Arc<Self> {
-        let shared = Arc::new(Self {
-            config,
-            rate,
-            log_path,
-            state: Mutex::new(None),
-            ready: Condvar::new(),
-        });
-        Self::spawn_load(&shared);
-        shared
-    }
-
-    fn spawn_load(shared: &Arc<Self>) {
-        let loading = Arc::clone(shared);
-        let config = shared.config.clone();
-        let rate = shared.rate;
-        std::thread::spawn(move || {
-            let result = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
-                .map(SharedWindowEngine::new)
-                .map_err(|e| format!("AI runtime/model load failed: {e:?}"));
-            let outcome = match &result {
-                Ok(_) => "completed",
-                Err(error) => error.as_str(),
-            };
-            crate::relay_ai_log::event(
-                loading.log_path.as_deref(),
-                &format!("AI model preload {outcome}"),
-                "preparing relay inference",
-            );
-            if let Ok(mut state) = loading.state.lock() {
-                *state = Some(result);
-                loading.ready.notify_all();
-            }
-        });
-    }
-
-    fn is_ready(&self) -> bool {
-        self.state
-            .lock()
-            .map(|state| matches!(&*state, Some(Ok(_))))
-            .unwrap_or(false)
-    }
-
-    fn wait_ready(self: &Arc<Self>) -> Result<SharedWindowEngine, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "AI model load state was poisoned".to_string())?;
-        loop {
-            match state.as_ref() {
-                Some(Ok(engine)) => return Ok(engine.clone()),
-                Some(Err(error)) => {
-                    let error = error.clone();
-                    *state = None;
-                    drop(state);
-                    Self::spawn_load(self);
-                    return Err(error);
-                }
-                None => {
-                    state = self
-                        .ready
-                        .wait(state)
-                        .map_err(|_| "AI model load state was poisoned".to_string())?;
-                }
-            }
-        }
-    }
-}
 
 pub(crate) struct RelayProcessor {
     dsp: SpectralCenterSuppressor,

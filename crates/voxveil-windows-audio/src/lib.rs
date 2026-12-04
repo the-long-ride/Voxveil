@@ -10,6 +10,7 @@ mod relay_buffer;
 mod relay_engine;
 mod relay_ai;
 #[cfg(any(windows, test))]
+mod relay_ai_load;
 mod relay_ai_log;
 pub use relay_ai::RelayAiOptions;
 #[cfg(any(windows, test))]

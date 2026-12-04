@@ -16,7 +16,6 @@ use crate::relay_idle::IdleCapture;
 use crate::relay_processing::RelayProcessor;
 
 const MAX_PACKETS_PER_TICK: usize = 16;
-
 struct ComGuard;
 
 impl Drop for ComGuard {
@@ -32,7 +31,6 @@ fn relay_format_supported(channels: u16, bits: u16, is_float: bool) -> bool {
 fn capture_packet_within_bound(frames: usize) -> bool {
     frames <= MAX_CAPTURE_FRAMES
 }
-
 fn set_state(state: &Arc<Mutex<RelayRuntimeState>>, next: RelayRuntimeState) {
     if let Ok(mut state) = state.lock() {
         *state = next;
