@@ -1,7 +1,79 @@
 use crate::sample::process_capture_f32le_stereo;
-use voxveil_ai::live::{LiveAi, LiveError};
+use std::sync::{Arc, Condvar, Mutex};
+use voxveil_ai::{
+    live::{LiveAi, LiveError, SharedWindowEngine, WindowEngine},
+    player::AiPlaybackConfig,
+    WindowedAi,
+};
 use voxveil_dsp::SpectralCenterSuppressor;
 use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
+
+struct SharedAiLoad {
+    config: AiPlaybackConfig,
+    rate: u32,
+    state: Mutex<Option<Result<SharedWindowEngine, String>>>,
+    ready: Condvar,
+}
+
+impl SharedAiLoad {
+    fn start(config: AiPlaybackConfig, rate: u32) -> Arc<Self> {
+        let shared = Arc::new(Self {
+            config,
+            rate,
+            state: Mutex::new(None),
+            ready: Condvar::new(),
+        });
+        Self::spawn_load(&shared);
+        shared
+    }
+
+    fn spawn_load(shared: &Arc<Self>) {
+        let loading = Arc::clone(shared);
+        let config = shared.config.clone();
+        let rate = shared.rate;
+        std::thread::spawn(move || {
+            let result = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
+                .map(SharedWindowEngine::new)
+                .map_err(|e| format!("AI runtime/model load failed: {e:?}"));
+            if let Ok(mut state) = loading.state.lock() {
+                *state = Some(result);
+                loading.ready.notify_all();
+            }
+        });
+    }
+
+    fn is_ready(&self) -> bool {
+        self.state
+            .lock()
+            .map(|state| matches!(&*state, Some(Ok(_))))
+            .unwrap_or(false)
+    }
+
+    fn wait_ready(self: &Arc<Self>) -> Result<SharedWindowEngine, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "AI model load state was poisoned".to_string())?;
+        loop {
+            match state.as_ref() {
+                Some(Ok(engine)) => return Ok(engine.clone()),
+                Some(Err(error)) => {
+                    let error = error.clone();
+                    *state = None;
+                    drop(state);
+                    Self::spawn_load(self);
+                    return Err(error);
+                }
+                None => {
+                    state = self
+                        .ready
+                        .wait(state)
+                        .map_err(|_| "AI model load state was poisoned".to_string())?;
+                }
+            }
+        }
+    }
+}
 
 pub(crate) struct RelayProcessor {
     dsp: SpectralCenterSuppressor,
@@ -46,7 +118,17 @@ impl RelayProcessor {
         options: crate::RelayAiOptions,
     ) -> Self {
         let ai_factory = options.config.map(|config| {
-            Box::new(move || LiveAi::new(config.clone(), rate)) as Box<dyn Fn() -> LiveAi + Send>
+            let window = config.model.latency_frames(rate);
+            let shared = SharedAiLoad::start(config, rate);
+            Box::new(move || {
+                let ready = shared.is_ready();
+                let loading = Arc::clone(&shared);
+                LiveAi::production_with_loader(rate, window, ready, move || {
+                    loading
+                        .wait_ready()
+                        .map(|engine| Box::new(engine) as Box<dyn WindowEngine>)
+                })
+            }) as Box<dyn Fn() -> LiveAi + Send>
         });
         let ai = ai_factory.as_ref().map(|start| start());
         let status = if ai.is_some() {

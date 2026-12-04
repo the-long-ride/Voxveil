@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 mod chunks;
-pub mod player;
 pub mod live;
+pub mod player;
 mod resample;
 mod runtime;
 mod spectral;
@@ -62,6 +62,55 @@ impl ChunkModel for HostModel {
     }
 }
 
+fn load_chunk_model(
+    model: Model,
+    sample_rate: u32,
+    directory: &Path,
+    runtime_library: &Path,
+) -> Result<Box<dyn ChunkModel>, SeparationError> {
+    if !matches!(sample_rate, 44100 | 48000) {
+        return Err(SeparationError::InvalidBuffer);
+    }
+    let inner = runtime::OnnxModel::load(model, directory, runtime_library)?;
+    Ok(Box::new(HostModel {
+        inner,
+        rate: sample_rate as usize,
+        native_frames: model.native_chunk_frames(),
+    }))
+}
+
+/// One fixed-size model-window inference without the file/player chunking queue.
+/// Live relay code uses this to run overlapping windows and consume their recent tails.
+pub struct WindowedAi {
+    model: Box<dyn ChunkModel>,
+    frames: usize,
+}
+
+impl WindowedAi {
+    pub fn load(
+        model: Model,
+        sample_rate: u32,
+        directory: &Path,
+        runtime_library: &Path,
+    ) -> Result<Self, SeparationError> {
+        Ok(Self {
+            model: load_chunk_model(model, sample_rate, directory, runtime_library)?,
+            frames: model.latency_frames(sample_rate),
+        })
+    }
+
+    pub fn window_frames(&self) -> usize {
+        self.frames
+    }
+
+    pub fn separate_window(&mut self, input: &[f32]) -> Result<Vec<f32>, SeparationError> {
+        if input.len() != self.frames * 2 {
+            return Err(SeparationError::InvalidBuffer);
+        }
+        self.model.run(input)
+    }
+}
+
 pub struct AiEngine {
     model: Box<dyn ChunkModel>,
     chunks: Chunks,
@@ -82,16 +131,8 @@ impl AiEngine {
         if !matches!(sample_rate, 44100 | 48000) {
             return Err(SeparationError::InvalidBuffer);
         }
-        let inner = runtime::OnnxModel::load(model, directory, runtime_library)?;
-        Ok(Self::with_model(
-            model,
-            sample_rate,
-            Box::new(HostModel {
-                inner,
-                rate: sample_rate as usize,
-                native_frames: model.native_chunk_frames(),
-            }),
-        ))
+        let backend = load_chunk_model(model, sample_rate, directory, runtime_library)?;
+        Ok(Self::with_model(model, sample_rate, backend))
     }
 
     fn with_model(model: Model, sample_rate: u32, backend: Box<dyn ChunkModel>) -> Self {
