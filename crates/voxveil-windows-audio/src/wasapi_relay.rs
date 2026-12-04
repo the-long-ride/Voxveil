@@ -232,18 +232,18 @@ fn run_relay_worker_inner(
             } else {
                 queue.observe_clocks(info.index, info.timestamp, || render_clock.position());
             }
-            for (buffer, silent) in [
-                (&mut gap_buffer[..gap * FRAME_BYTES], true),
-                (
-                    &mut capture_buffer[..read_frames * FRAME_BYTES],
-                    info.flags.silent,
-                ),
-            ] {
-                if let Err(error) = processor.process(buffer, silent) {
+            for buffer in gap_buffer[..gap * FRAME_BYTES].chunks_mut(MAX_CAPTURE_FRAMES * FRAME_BYTES)
+            {
+                if let Err(error) = processor.process(buffer, true) {
                     break 'relay Err(error.to_string());
                 }
                 queue.push_capture(buffer);
             }
+            let buffer = &mut capture_buffer[..read_frames * FRAME_BYTES];
+            if let Err(error) = processor.process(buffer, info.flags.silent) {
+                break 'relay Err(error.to_string());
+            }
+            queue.push_capture(buffer);
             captured_frames += read_frames;
         }
 
