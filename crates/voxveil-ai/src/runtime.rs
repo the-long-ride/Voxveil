@@ -173,6 +173,24 @@ mod windows_diagnostic_tests {
         println!("{name}: len={} min={min:.6e} max={max:.6e} mean={mean:.6e} rms={rms:.6e} nonzero={nonzero}", values.len());
     }
 
+
+    fn compare(name: &str, actual: &[f32], reference: &[f32]) {
+        let mut error = 0.0;
+        let mut energy = 0.0;
+        let mut xy = 0.0;
+        let mut xx = 0.0;
+        let mut yy = 0.0;
+        for (&a, &b) in actual.iter().zip(reference) {
+            error += ((a - b) as f64).powi(2);
+            energy += (b as f64).powi(2);
+            xy += a as f64 * b as f64;
+            xx += (a as f64).powi(2);
+            yy += (b as f64).powi(2);
+        }
+        let correlation = xy / (xx.sqrt() * yy.sqrt());
+        println!("{name}: relative_error={:.6} correlation={correlation:.6}", (error / energy).sqrt());
+    }
+
     #[test]
     #[ignore = "requires local Spleeter weights, ONNX Runtime and real audio"]
     fn diagnose_spleeter_stages() {
@@ -238,6 +256,8 @@ mod windows_diagnostic_tests {
             let accompaniment = infer(&mut sessions[1], &shape, magnitude.clone()).unwrap();
             stats(&format!("raw_vocal_output_{name}"), &vocals);
             stats(&format!("raw_accompaniment_output_{name}"), &accompaniment);
+            compare(&format!("vocal_vs_input_{name}"), &vocals, &magnitude);
+            compare(&format!("accompaniment_vs_input_{name}"), &accompaniment, &magnitude);
         }
     }
 }
