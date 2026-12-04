@@ -274,17 +274,10 @@ fn known_capture_gap_and_batch_fit_without_dropping_audio() {
     let steady = vec![1; buffer.render_capacity * FRAME_BYTES];
     let gap = vec![0; MAX_KNOWN_CAPTURE_GAP_FRAMES * FRAME_BYTES];
     let packet = vec![2; MAX_CAPTURE_FRAMES * FRAME_BYTES];
-    for chunk in steady.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) {
-        buffer.push_capture(chunk);
-    }
-    for chunk in gap.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) {
-        buffer.push_capture(chunk);
-    }
+    for chunk in steady.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) { buffer.push_capture(chunk); }
+    for chunk in gap.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) { buffer.push_capture(chunk); }
     buffer.push_capture(&packet);
-    assert_eq!(
-        buffer.queued_frames(),
-        buffer.reserve + buffer.render_capacity + MAX_KNOWN_CAPTURE_GAP_FRAMES + MAX_CAPTURE_FRAMES
-    );
+    assert_eq!(buffer.queued_frames(), buffer.reserve + buffer.render_capacity + MAX_KNOWN_CAPTURE_GAP_FRAMES + MAX_CAPTURE_FRAMES);
     let start = (buffer.reserve + buffer.render_capacity) * FRAME_BYTES;
     assert!(buffer.bytes.range(start..start + gap.len()).all(|byte| *byte == 0));
     assert!(buffer.bytes.range(start + gap.len()..).all(|byte| *byte == 2));
