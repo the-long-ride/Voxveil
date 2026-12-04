@@ -103,6 +103,11 @@ pub(crate) struct RelayProcessor {
     logged_ai_running: bool,
     logged_ai_output: bool,
     logged_capture_input: bool,
+    logged_capture_lost: bool,
+    capture_zero_frames: usize,
+    logged_ai_output_lost: bool,
+    ai_output_zero_frames: usize,
+    silence_threshold_frames: usize,
 }
 impl RelayProcessor {
     pub fn fill_idle(
@@ -172,6 +177,11 @@ impl RelayProcessor {
             logged_ai_running: false,
             logged_ai_output: false,
             logged_capture_input: false,
+            logged_capture_lost: false,
+            capture_zero_frames: 0,
+            logged_ai_output_lost: false,
+            ai_output_zero_frames: 0,
+            silence_threshold_frames: rate as usize * 2,
         }
     }
     pub fn set_level(&mut self, level: u8) {
@@ -226,13 +236,28 @@ impl RelayProcessor {
         self.fade = 256;
     }
     pub fn process(&mut self, bytes: &mut [u8], silent: bool) -> Result<(), String> {
-        if !silent && bytes.iter().any(|byte| *byte != 0) && !self.logged_capture_input {
-            self.logged_capture_input = true;
-            crate::relay_ai_log::event(
-                self.log_path.as_deref(),
-                "relay capture input became non-silent",
-                "processing captured samples",
-            );
+        if !silent {
+            if bytes.iter().any(|byte| *byte != 0) {
+                self.capture_zero_frames = 0;
+                if !self.logged_capture_input {
+                    self.logged_capture_input = true;
+                    crate::relay_ai_log::event(
+                        self.log_path.as_deref(),
+                        "relay capture input became non-silent",
+                        "processing captured samples",
+                    );
+                }
+            } else if self.logged_capture_input && !self.logged_capture_lost {
+                self.capture_zero_frames += bytes.len() / crate::relay_buffer::FRAME_BYTES;
+                if self.capture_zero_frames >= self.silence_threshold_frames {
+                    self.logged_capture_lost = true;
+                    crate::relay_ai_log::event(
+                        self.log_path.as_deref(),
+                        "relay capture input returned to silence",
+                        "capture samples are zero",
+                    );
+                }
+            }
         }
         let pcm: Vec<f32> = if self.ai.is_some() {
             bytes
@@ -277,13 +302,26 @@ impl RelayProcessor {
                             "relay status running",
                         );
                     }
-                    if !self.logged_ai_output && mixed.iter().any(|sample| sample.abs() > 1e-5) {
-                        self.logged_ai_output = true;
-                        crate::relay_ai_log::event(
-                            self.log_path.as_deref(),
-                            "AI output became non-silent",
-                            "writing mixed stems",
-                        );
+                    if mixed.iter().any(|sample| sample.abs() > 1e-5) {
+                        self.ai_output_zero_frames = 0;
+                        if !self.logged_ai_output {
+                            self.logged_ai_output = true;
+                            crate::relay_ai_log::event(
+                                self.log_path.as_deref(),
+                                "AI output became non-silent",
+                                "writing mixed stems",
+                            );
+                        }
+                    } else if self.logged_ai_output && !self.logged_ai_output_lost {
+                        self.ai_output_zero_frames += mixed.len() / 2;
+                        if self.ai_output_zero_frames >= self.silence_threshold_frames {
+                            self.logged_ai_output_lost = true;
+                            crate::relay_ai_log::event(
+                                self.log_path.as_deref(),
+                                "AI output returned to silence",
+                                "mixed stems are zero",
+                            );
+                        }
                     }
                     for (target, sample) in bytes.chunks_exact_mut(4).zip(mixed) {
                         target.copy_from_slice(&sample.to_le_bytes());

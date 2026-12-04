@@ -243,7 +243,7 @@ fn run_relay_worker_inner(
             }
             let buffer = &mut capture_buffer[overlap * FRAME_BYTES..read_frames * FRAME_BYTES];
             if !buffer.is_empty() {
-                if let Err(error) = processor.process(buffer, false) {
+                if let Err(error) = processor.process(buffer, info.flags.silent) {
                     break 'relay Err(error.to_string());
                 }
                 queue.push_capture(buffer);
