@@ -5,9 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc,
 };
-use voxveil_model_api::{
-    SeparationCapabilities, SeparationEngine, SeparationError, SeparationReport, StemOutput,
-};
+use voxveil_ai::live::WindowEngine;
 
 struct Fake(Arc<AtomicUsize>);
 impl Drop for Fake {
@@ -15,28 +13,13 @@ impl Drop for Fake {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
-impl SeparationEngine for Fake {
-    fn process(
-        &mut self,
-        input: &[f32],
-        output: &mut StemOutput<'_>,
-    ) -> Result<SeparationReport, SeparationError> {
-        output.vocals.copy_from_slice(input);
-        output.accompaniment.fill(0.0);
-        Ok(SeparationReport {
-            consumed_frames: input.len() / 2,
-            produced_frames: input.len() / 2,
-        })
+impl WindowEngine for Fake {
+    fn window_frames(&self) -> usize {
+        8
     }
-    fn latency_frames(&self) -> usize {
-        4
-    }
-    fn capabilities(&self) -> SeparationCapabilities {
-        SeparationCapabilities {
-            stereo: true,
-            streaming: true,
-            commercial_redistribution_cleared: true,
-        }
+
+    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
+        Ok(input.iter().map(|sample| sample * 0.25).collect())
     }
 }
 

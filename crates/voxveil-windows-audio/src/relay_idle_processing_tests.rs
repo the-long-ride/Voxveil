@@ -11,49 +11,19 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use voxveil_model_api::{
-    SeparationCapabilities, SeparationEngine, SeparationError, SeparationReport, StemOutput,
-};
+use voxveil_ai::live::WindowEngine;
 
 struct Delayed {
-    pcm: VecDeque<f32>,
     processed: Arc<AtomicUsize>,
 }
-impl SeparationEngine for Delayed {
-    fn process(
-        &mut self,
-        input: &[f32],
-        output: &mut StemOutput<'_>,
-    ) -> Result<SeparationReport, SeparationError> {
-        self.pcm.extend(input);
-        for i in 0..input.len() {
-            let sample = self.pcm.pop_front().unwrap();
-            output.vocals[i] = sample * 0.75;
-            output.accompaniment[i] = sample * 0.25;
-        }
-        self.processed.fetch_add(input.len() / 2, Ordering::Release);
-        Ok(SeparationReport {
-            consumed_frames: input.len() / 2,
-            produced_frames: input.len() / 2,
-        })
+impl WindowEngine for Delayed {
+    fn window_frames(&self) -> usize {
+        64
     }
-    fn latency_frames(&self) -> usize {
-        1200
-    }
-    fn capabilities(&self) -> SeparationCapabilities {
-        SeparationCapabilities {
-            stereo: true,
-            streaming: true,
-            commercial_redistribution_cleared: true,
-        }
-    }
-}
 
-fn settle(processed: &AtomicUsize, wanted: usize) {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while processed.load(Ordering::Acquire) < wanted {
-        assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
+        self.processed.fetch_add(input.len() / 2, Ordering::Release);
+        Ok(input.iter().map(|sample| sample * 0.25).collect())
     }
 }
 
@@ -70,7 +40,6 @@ fn short_clips_survive_packetless_silence(ai: bool) {
         processor.ai = Some(LiveAi::with_engine(
             rate,
             Box::new(Delayed {
-                pcm: VecDeque::from(vec![0.0; 2400]),
                 processed: Arc::clone(&processed),
             }),
         ));
@@ -82,7 +51,6 @@ fn short_clips_survive_packetless_silence(ai: bool) {
     let mut idle = IdleCapture::new(start);
     let mut buffer = vec![0; MAX_CAPTURE_FRAMES * FRAME_BYTES];
     let mut output = Vec::new();
-    let mut submitted = 0;
     for frame in 0..3000 {
         let now = start + Duration::from_millis(frame * 10);
         if frame == 0 || frame == 1500 {
@@ -93,14 +61,13 @@ fn short_clips_survive_packetless_silence(ai: bool) {
                 .collect();
             processor.process(&mut pcm, false).unwrap();
             queue.push_capture(&pcm);
-            submitted += 2;
-        }
+            }
         output.push(device.pop_front().unwrap());
-        submitted += processor
+        processor
             .fill_idle(&mut idle, now, &mut queue, 9, true, &mut buffer)
             .unwrap();
         if ai {
-            settle(&processed, submitted);
+            std::thread::sleep(Duration::from_micros(500));
             assert_ne!(processor.status, SystemAiStatus::FellBehind);
         }
         let bytes = queue.render_queue();
@@ -131,7 +98,11 @@ fn short_clips_survive_packetless_silence(ai: bool) {
         "resuming must not duplicate idle silence"
     );
     if ai {
-        assert!((1250..1300).contains(&audible[0].0));
+        assert!(
+            (20..80).contains(&audible[0].0),
+            "first AI clip starts near the scaled fixed delay, got {}",
+            audible[0].0
+        );
     }
 }
 

@@ -1,5 +1,8 @@
 use crate::sample::process_capture_f32le_stereo;
-use voxveil_ai::live::{LiveAi, LiveError};
+use voxveil_ai::{
+    WindowedAi,
+    live::{LiveAi, LiveError, SharedWindowEngine},
+};
 use voxveil_dsp::SpectralCenterSuppressor;
 use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
 
@@ -46,7 +49,16 @@ impl RelayProcessor {
         options: crate::RelayAiOptions,
     ) -> Self {
         let ai_factory = options.config.map(|config| {
-            Box::new(move || LiveAi::new(config.clone(), rate)) as Box<dyn Fn() -> LiveAi + Send>
+            let shared = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
+                .ok()
+                .map(SharedWindowEngine::new);
+            if let Some(shared) = shared {
+                Box::new(move || LiveAi::production_with_engine(rate, Box::new(shared.clone())))
+                    as Box<dyn Fn() -> LiveAi + Send>
+            } else {
+                Box::new(move || LiveAi::new(config.clone(), rate))
+                    as Box<dyn Fn() -> LiveAi + Send>
+            }
         });
         let ai = ai_factory.as_ref().map(|start| start());
         let status = if ai.is_some() {

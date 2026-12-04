@@ -24,11 +24,16 @@ impl OnnxModel {
             Model::Spleeter => Spectral::new(4096, 512, 1024, false),
             Model::MdxInstHq3 => Spectral::new(6144, 256, 3072, true),
         };
+        let available = std::thread::available_parallelism()
+            .map(|threads| threads.get())
+            .unwrap_or(2);
+        let model_count = verified.len().max(1);
+        let inference_threads = (available / model_count).clamp(1, 4);
         let mut sessions = Vec::new();
         for bytes in verified {
             sessions.push(
                 Session::builder()
-                    .and_then(|builder| builder.with_intra_threads(4))
+                    .and_then(|builder| builder.with_intra_threads(inference_threads))
                     .and_then(|builder| builder.with_inter_threads(1))
                     .and_then(|builder| builder.commit_from_memory(&bytes))
                     .map_err(|_| SeparationError::ModelUnavailable)?,
@@ -55,12 +60,26 @@ impl OnnxModel {
                         magnitude.extend(spectra[start..start + bins].iter().map(|z| z.norm()));
                     }
                 }
-                let vocals = infer(
-                    &mut self.sessions[0],
-                    &[2, 1, frames, bins],
-                    magnitude.clone(),
-                )?;
-                let accompaniment = infer(&mut self.sessions[1], &[2, 1, frames, bins], magnitude)?;
+                let shape = [2, 1, frames, bins];
+                let (vocal_session, remaining) = self.sessions.split_at_mut(1);
+                let accompaniment_session = &mut remaining[0];
+                let vocal_magnitude = magnitude.clone();
+                let (vocals, accompaniment) = std::thread::scope(|scope| {
+                    let vocal_job =
+                        scope.spawn(|| infer(&mut vocal_session[0], &shape, vocal_magnitude));
+                    let accompaniment_job =
+                        scope.spawn(|| infer(accompaniment_session, &shape, magnitude));
+                    (
+                        vocal_job
+                            .join()
+                            .map_err(|_| SeparationError::BackendFailure),
+                        accompaniment_job
+                            .join()
+                            .map_err(|_| SeparationError::BackendFailure),
+                    )
+                });
+                let vocals = vocals??;
+                let accompaniment = accompaniment??;
                 for channel in 0..2 {
                     for frame in 0..frames {
                         for bin in 0..width {

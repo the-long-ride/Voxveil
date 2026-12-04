@@ -4,7 +4,6 @@ use crate::{
     relay_engine::{RelayCommand, RelayHandle, RelaySpec},
 };
 use std::{
-    collections::VecDeque,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -12,12 +11,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use voxveil_model_api::{
-    SeparationCapabilities, SeparationEngine, SeparationError, SeparationReport, StemOutput,
-};
+use voxveil_ai::live::WindowEngine;
 
 struct Delayed {
-    samples: VecDeque<f32>,
     processed: Arc<AtomicUsize>,
     alive: Arc<AtomicUsize>,
 }
@@ -26,33 +22,14 @@ impl Drop for Delayed {
         self.alive.fetch_sub(1, Ordering::SeqCst);
     }
 }
-impl SeparationEngine for Delayed {
-    fn process(
-        &mut self,
-        input: &[f32],
-        output: &mut StemOutput<'_>,
-    ) -> Result<SeparationReport, SeparationError> {
-        self.samples.extend(input);
-        for i in 0..input.len() {
-            let sample = self.samples.pop_front().unwrap();
-            output.vocals[i] = sample * 0.75;
-            output.accompaniment[i] = sample * 0.25;
-        }
+impl WindowEngine for Delayed {
+    fn window_frames(&self) -> usize {
+        64
+    }
+
+    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
         self.processed.fetch_add(input.len() / 2, Ordering::Release);
-        Ok(SeparationReport {
-            consumed_frames: input.len() / 2,
-            produced_frames: input.len() / 2,
-        })
-    }
-    fn latency_frames(&self) -> usize {
-        4
-    }
-    fn capabilities(&self) -> SeparationCapabilities {
-        SeparationCapabilities {
-            stereo: true,
-            streaming: true,
-            commercial_redistribution_cleared: true,
-        }
+        Ok(input.iter().map(|sample| sample * 0.25).collect())
     }
 }
 
@@ -75,7 +52,6 @@ fn processor(engines: Engines) -> RelayProcessor {
         LiveAi::with_engine(
             100,
             Box::new(Delayed {
-                samples: VecDeque::from(vec![0.0; 8]),
                 processed: Arc::clone(&engines.processed),
                 alive: Arc::clone(&engines.alive),
             }),
@@ -92,14 +68,13 @@ fn wait_for(condition: impl Fn() -> bool) {
         std::thread::yield_now();
     }
 }
-fn sample(processor: &mut RelayProcessor, engines: &Engines, input: f32) -> f32 {
-    let wanted = engines.processed.load(Ordering::Acquire) + 1;
+fn sample(processor: &mut RelayProcessor, _engines: &Engines, input: f32) -> f32 {
+    std::thread::sleep(Duration::from_millis(3));
     let mut pcm: Vec<u8> = [input, input]
         .into_iter()
         .flat_map(f32::to_le_bytes)
         .collect();
     processor.process(&mut pcm, false).unwrap();
-    wait_for(|| engines.processed.load(Ordering::Acquire) >= wanted);
     f32::from_le_bytes(pcm[..4].try_into().unwrap())
 }
 

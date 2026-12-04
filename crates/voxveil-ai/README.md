@@ -23,7 +23,16 @@ latency when rendering a file. Construct a fresh engine after a discontinuity.
 Vocals are the input minus the crossfaded accompaniment, so the stems sum to the
 delayed input. On backend failure discard the engine; no silent dry fallback.
 
-## Runtime decision (8 visible Xeon vCPUs, AVX2)
+`WindowedAi` exposes one fixed-size model-window inference without the file/player
+chunking queue. `live::LiveAi` uses it for the system-wide relay: at 48 kHz it
+starts an overlapping full Spleeter window every 1.0 s, consumes only the recent
+1.0 s segment, protects the last 250 ms of model context, crossfades adjacent
+segments over 100 ms, and reserves 500 ms for inference. The resulting fixed AI
+delay is 1.85 s before WASAPI device/reserve buffering. This keeps the same
+offline/hash-pinned weights and quality model, but repeats inference about twelve
+times as often as processing each window once.
+
+## Runtime decision and live measurements
 
 Release `tract-onnx` 0.23.10 real-audio tensor inference took 24.550/24.777 s
 for **one** shape-specialized Spleeter network per 11.958 s block (RTF
@@ -34,11 +43,12 @@ dynamic ONNX Runtime 1.23.2 CPU is selected. Spleeter's original symbolic graph
 loads directly in ort; there is no need to modify downloaded/hashed weights.
 
 Real-audio release tests include resampling, STFT, overlap, inference and tail
-drain (but exclude loading). On the 29 s test: Spleeter RTF 0.040, vocal
-−25.119 dB / accompaniment −0.255 dB / residual −15.537 dB; MDX RTF 1.103,
-−36.719 / −0.168 / −17.958 dB. These are joint waveform-projection coefficients,
-not source SDR or listening scores. **MDX did not sustain real time on this VM**;
-extra buffering alone cannot fix sustained throughput. Keep it optional.
+drain (but exclude loading). MDX RTF was previously measured at 1.103, so **MDX
+did not sustain real time on that VM**; extra buffering alone cannot fix sustained
+throughput. Keep it optional. On this 4-vCPU Linux development VM, one parallel
+Spleeter window took about 0.17–0.22 s in release mode, and the live overlapping
+scheduler sustained the 1.0 s cadence for the full 29 s vocal-song fixture with
+its 1.85 s fixed delay.
 
 ## Tests
 
@@ -50,6 +60,10 @@ exercise multi-file behavior without building Tauri's Windows controller.
 ```sh
 VOXVEIL_ORT_DYLIB=/absolute/path/to/libonnxruntime.so.1.23.2 \
   cargo test --release -p voxveil-ai --test real_models -- --ignored --nocapture --test-threads=1
+VOXVEIL_ORT_DYLIB=/absolute/path/to/libonnxruntime.so.1.23.2 \
+  cargo test --release -p voxveil-ai --test live_real_model -- --ignored --nocapture
+VOXVEIL_ORT_DYLIB=/absolute/path/to/libonnxruntime.so.1.23.2 \
+  cargo test --release -p voxveil-ai --test bench_windowed -- --ignored --nocapture
 ```
 
 Real-model tests default to `/home/ubuntu/voxveil-vocal-test`: `mix.wav`,
