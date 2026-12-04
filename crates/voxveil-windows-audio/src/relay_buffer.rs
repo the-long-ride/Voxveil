@@ -122,7 +122,8 @@ impl RelayBuffer {
         let sample_rate = sample_rate as usize;
         let reserve = (sample_rate * RESERVE_MS).div_ceil(1_000);
         let queue_limit =
-            (render_capacity + reserve + MAX_KNOWN_CAPTURE_GAP_FRAMES).max(MIN_QUEUE_LIMIT_FRAMES);
+            (render_capacity + reserve + MAX_KNOWN_CAPTURE_GAP_FRAMES + MAX_CAPTURE_FRAMES)
+            .max(MIN_QUEUE_LIMIT_FRAMES);
         let mut bytes = VecDeque::with_capacity(queue_limit * FRAME_BYTES);
         bytes.resize(reserve * FRAME_BYTES, 0);
         Self {
