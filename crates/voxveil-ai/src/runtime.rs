@@ -191,6 +191,12 @@ mod windows_diagnostic_tests {
         println!("{name}: relative_error={:.6} correlation={correlation:.6}", (error / energy).sqrt());
     }
 
+
+    fn write_f32(path: &std::path::Path, values: &[f32]) {
+        let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
+        std::fs::write(path, bytes).unwrap();
+    }
+
     #[test]
     #[ignore = "requires local Spleeter weights, ONNX Runtime and real audio"]
     fn diagnose_spleeter_stages() {
@@ -230,6 +236,7 @@ mod windows_diagnostic_tests {
             }
         }
         stats("model_input", &magnitude);
+        write_f32(&root.join("diag-model-input.bin"), &magnitude);
         let shape = [2, 1, frames, bins];
         let available = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
         let default_threads = (available / 2).clamp(1, 4);
@@ -258,6 +265,10 @@ mod windows_diagnostic_tests {
             stats(&format!("raw_accompaniment_output_{name}"), &accompaniment);
             compare(&format!("vocal_vs_input_{name}"), &vocals, &magnitude);
             compare(&format!("accompaniment_vs_input_{name}"), &accompaniment, &magnitude);
+            if name == "default" {
+                write_f32(&root.join("diag-vocal-default.bin"), &vocals);
+                write_f32(&root.join("diag-accompaniment-default.bin"), &accompaniment);
+            }
         }
     }
 }
