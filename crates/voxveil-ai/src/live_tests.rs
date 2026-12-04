@@ -78,12 +78,9 @@ fn invalid_input_backpressure_and_load_errors_are_explicit() {
         Err(LiveError::Backend(_))
     ));
 
-    let mut failed = LiveAi::spawn(
-        20,
-        8,
-        Timing::scaled_test(8),
-        || Err("missing model".into()),
-    );
+    let mut failed = LiveAi::spawn(20, 8, Timing::scaled_test(8), false, || {
+        Err("missing model".into())
+    });
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     loop {
         if let Err(error) = failed.collect() {

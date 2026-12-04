@@ -33,13 +33,13 @@ mod timing;
 #[path = "live_window.rs"]
 mod window;
 
-pub use engine::{SharedWindowEngine, WindowEngine};
+pub use engine::WindowEngine;
 use timing::Timing;
-use window::{StemFrame, WindowJob, process_window, send};
+use window::{StemFrame, WindowJob, WorkerMessage, process_window, send};
 
 pub struct LiveAi {
     input: SyncSender<WindowJob>,
-    output: Receiver<Result<Vec<StemFrame>, String>>,
+    output: Receiver<WorkerMessage>,
     cancel: Arc<AtomicBool>,
     pending: Arc<AtomicUsize>,
     worker: Option<JoinHandle<()>>,
@@ -53,23 +53,14 @@ pub struct LiveAi {
     delay: usize,
     elapsed: usize,
     output_limit: usize,
+    ready: bool,
 }
 
 impl LiveAi {
     pub fn with_engine(sample_rate: u32, engine: Box<dyn WindowEngine>) -> Self {
         let window = engine.window_frames();
         let timing = Timing::scaled_test(window);
-        Self::spawn(sample_rate, window, timing, move || Ok(engine))
-    }
-
-    pub fn production_with_engine(sample_rate: u32, engine: Box<dyn WindowEngine>) -> Self {
-        let window = engine.window_frames();
-        Self::spawn(
-            sample_rate,
-            window,
-            Timing::production(sample_rate as usize),
-            move || Ok(engine),
-        )
+        Self::spawn(sample_rate, window, timing, true, move || Ok(engine))
     }
 
     pub fn new(config: AiPlaybackConfig, sample_rate: u32) -> Self {
@@ -86,6 +77,7 @@ impl LiveAi {
             sample_rate,
             window,
             Timing::production(sample_rate as usize),
+            false,
             move || loaded,
         )
     }
@@ -94,6 +86,7 @@ impl LiveAi {
         rate: u32,
         window: usize,
         timing: Timing,
+        ready: bool,
         load: impl FnOnce() -> Result<Box<dyn WindowEngine>, String> + Send + 'static,
     ) -> Self {
         assert!(window > timing.step + timing.margin());
@@ -107,6 +100,9 @@ impl LiveAi {
         let worker = thread::spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut engine = load()?;
+                if !send(&sender, WorkerMessage::Ready, &c) {
+                    return Ok::<_, String>(());
+                }
                 let mut previous_tail: Option<Vec<StemFrame>> = None;
                 while !c.load(Ordering::Acquire) {
                     let job: WindowJob = match receiver.recv_timeout(Duration::from_millis(5)) {
@@ -122,7 +118,7 @@ impl LiveAi {
                         &mut previous_tail,
                     );
                     p.fetch_sub(1, Ordering::AcqRel);
-                    if !send(&sender, processed, &c) {
+                    if !send(&sender, WorkerMessage::Window(processed), &c) {
                         break;
                     }
                 }
@@ -134,7 +130,7 @@ impl LiveAi {
                 Err(_) => Some("AI capture worker panicked".into()),
             };
             if let Some(error) = error {
-                send(&sender, Err(error), &c);
+                send(&sender, WorkerMessage::Window(Err(error)), &c);
             }
         });
         Self {
@@ -153,11 +149,16 @@ impl LiveAi {
             delay: timing.delay(),
             elapsed: 0,
             output_limit: rate as usize * 2,
+            ready,
         }
     }
 
     pub fn delay_frames(&self) -> usize {
         self.delay
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
     }
 
     pub fn process(&mut self, pcm: &[f32], level: u8) -> Result<(Vec<f32>, bool), LiveError> {
@@ -166,6 +167,9 @@ impl LiveAi {
         }
         let frames = pcm.len() / 2;
         self.collect()?;
+        if !self.ready {
+            return Ok((vec![0.0; pcm.len()], true));
+        }
         if !pcm.is_empty() {
             self.push_input(pcm)?;
         }
@@ -243,13 +247,14 @@ impl LiveAi {
     fn collect(&mut self) -> Result<(), LiveError> {
         loop {
             match self.output.try_recv() {
-                Ok(Ok(stems)) => {
+                Ok(WorkerMessage::Ready) => self.ready = true,
+                Ok(WorkerMessage::Window(Ok(stems))) => {
                     if self.stems.len() + stems.len() > self.output_limit {
                         return Err(LiveError::Behind("AI output backlog exceeded two seconds"));
                     }
                     self.stems.extend(stems);
                 }
-                Ok(Err(error)) => return Err(LiveError::Backend(error)),
+                Ok(WorkerMessage::Window(Err(error))) => return Err(LiveError::Backend(error)),
                 Err(TryRecvError::Empty) => return Ok(()),
                 Err(TryRecvError::Disconnected) => {
                     return Err(LiveError::Backend("AI capture worker exited".into()));
@@ -262,9 +267,7 @@ impl LiveAi {
 impl Drop for LiveAi {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
-        }
+        drop(self.worker.take());
     }
 }
 

@@ -14,6 +14,11 @@ pub(crate) struct WindowJob {
     pub(crate) pcm: Vec<f32>,
 }
 
+pub(crate) enum WorkerMessage {
+    Ready,
+    Window(Result<Vec<StemFrame>, String>),
+}
+
 pub(crate) fn process_window(
     engine: &mut dyn WindowEngine,
     input: &[f32],
@@ -63,8 +68,8 @@ pub(crate) fn process_window(
 }
 
 pub(crate) fn send(
-    sender: &SyncSender<Result<Vec<StemFrame>, String>>,
-    mut value: Result<Vec<StemFrame>, String>,
+    sender: &SyncSender<WorkerMessage>,
+    mut value: WorkerMessage,
     cancel: &AtomicBool,
 ) -> bool {
     while !cancel.load(Ordering::Acquire) {
