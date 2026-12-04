@@ -33,7 +33,7 @@ mod timing;
 #[path = "live_window.rs"]
 mod window;
 
-pub use engine::WindowEngine;
+pub use engine::{SharedWindowEngine, WindowEngine};
 use timing::Timing;
 use window::{process_window, send, StemFrame, WindowJob, WorkerMessage};
 
@@ -60,6 +60,21 @@ impl LiveAi {
         let window = engine.window_frames();
         let timing = Timing::scaled_test(window);
         Self::spawn(sample_rate, window, timing, true, move || Ok(engine))
+    }
+
+    pub fn production_with_loader(
+        sample_rate: u32,
+        window: usize,
+        ready: bool,
+        load: impl FnOnce() -> Result<Box<dyn WindowEngine>, String> + Send + 'static,
+    ) -> Self {
+        Self::spawn(
+            sample_rate,
+            window,
+            Timing::production(sample_rate as usize),
+            ready,
+            load,
+        )
     }
 
     pub fn new(config: AiPlaybackConfig, sample_rate: u32) -> Self {
