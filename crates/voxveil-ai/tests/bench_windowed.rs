@@ -26,8 +26,7 @@ fn spleeter_windowed_inference_time() {
         }
     };
     let load_start = Instant::now();
-    let mut ai =
-        WindowedAi::load(Model::Spleeter, 48000, &directory, &library).unwrap();
+    let mut ai = WindowedAi::load(Model::Spleeter, 48000, &directory, &library).unwrap();
     println!("load_seconds={:.3}", load_start.elapsed().as_secs_f64());
     let frames = ai.window_frames();
     let mut times = Vec::new();

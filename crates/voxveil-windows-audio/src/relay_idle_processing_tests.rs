@@ -61,7 +61,7 @@ fn short_clips_survive_packetless_silence(ai: bool) {
                 .collect();
             processor.process(&mut pcm, false).unwrap();
             queue.push_capture(&pcm);
-            }
+        }
         output.push(device.pop_front().unwrap());
         processor
             .fill_idle(&mut idle, now, &mut queue, 9, true, &mut buffer)

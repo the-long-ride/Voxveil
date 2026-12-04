@@ -5,9 +5,9 @@ use crate::{
 use std::{
     collections::VecDeque,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -26,95 +26,16 @@ impl std::fmt::Display for LiveError {
         }
     }
 }
+#[path = "live_engine.rs"]
+mod engine;
+#[path = "live_timing.rs"]
+mod timing;
+#[path = "live_window.rs"]
+mod window;
 
-pub trait WindowEngine: Send {
-    fn window_frames(&self) -> usize;
-    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String>;
-}
-
-#[derive(Clone)]
-pub struct SharedWindowEngine {
-    engine: Arc<Mutex<WindowedAi>>,
-    frames: usize,
-}
-
-impl SharedWindowEngine {
-    pub fn new(engine: WindowedAi) -> Self {
-        let frames = engine.window_frames();
-        Self {
-            engine: Arc::new(Mutex::new(engine)),
-            frames,
-        }
-    }
-}
-
-impl WindowEngine for SharedWindowEngine {
-    fn window_frames(&self) -> usize {
-        self.frames
-    }
-
-    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
-        self.engine
-            .lock()
-            .map_err(|_| "AI engine lock was poisoned".to_string())?
-            .separate_window(input)
-            .map_err(|e| format!("AI inference failed: {e:?}"))
-    }
-}
-
-impl WindowEngine for WindowedAi {
-    fn window_frames(&self) -> usize {
-        self.window_frames()
-    }
-
-    fn process_window(&mut self, input: &[f32]) -> Result<Vec<f32>, String> {
-        self.separate_window(input)
-            .map_err(|e| format!("AI inference failed: {e:?}"))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Timing {
-    step: usize,
-    tail_guard: usize,
-    crossfade: usize,
-    compute_headroom: usize,
-}
-
-impl Timing {
-    fn production(rate: usize) -> Self {
-        Self {
-            step: rate,
-            tail_guard: rate / 4,
-            crossfade: rate / 10,
-            compute_headroom: rate / 2,
-        }
-    }
-
-    fn scaled_test(window: usize) -> Self {
-        let step = (window / 4).max(2);
-        Self {
-            step,
-            tail_guard: 1,
-            crossfade: 1,
-            compute_headroom: (step / 2).max(2),
-        }
-    }
-
-    fn margin(self) -> usize {
-        self.tail_guard + self.crossfade
-    }
-
-    fn delay(self) -> usize {
-        self.step + self.tail_guard + self.crossfade + self.compute_headroom
-    }
-}
-
-type StemFrame = ([f32; 2], [f32; 2]);
-
-struct WindowJob {
-    pcm: Vec<f32>,
-}
+pub use engine::{SharedWindowEngine, WindowEngine};
+use timing::Timing;
+use window::{StemFrame, WindowJob, process_window, send};
 
 pub struct LiveAi {
     input: SyncSender<WindowJob>,
@@ -338,71 +259,6 @@ impl LiveAi {
     }
 }
 
-fn process_window(
-    engine: &mut dyn WindowEngine,
-    input: &[f32],
-    window: usize,
-    timing: Timing,
-    previous_tail: &mut Option<Vec<StemFrame>>,
-) -> Result<Vec<StemFrame>, String> {
-    if input.len() != window * 2 {
-        return Err("AI live window had an incomplete input".into());
-    }
-    let accompaniment = engine.process_window(input)?;
-    if accompaniment.len() != input.len() || accompaniment.iter().any(|x| !x.is_finite()) {
-        return Err("AI live window returned invalid audio".into());
-    }
-
-    let segment_start = window - timing.margin() - timing.step;
-    let segment_end = window - timing.margin() + timing.crossfade;
-    let mut segment = Vec::with_capacity(segment_end - segment_start);
-    for frame in segment_start..segment_end {
-        let accompaniment_frame = [accompaniment[frame * 2], accompaniment[frame * 2 + 1]];
-        let vocal_frame = [
-            input[frame * 2] - accompaniment_frame[0],
-            input[frame * 2 + 1] - accompaniment_frame[1],
-        ];
-        segment.push((vocal_frame, accompaniment_frame));
-    }
-    debug_assert_eq!(segment.len(), timing.step + timing.crossfade);
-
-    let mut ready = Vec::with_capacity(timing.step);
-    if let Some(previous) = previous_tail.as_ref() {
-        for i in 0..timing.crossfade {
-            let weight =
-                (1.0 - (std::f32::consts::PI * i as f32 / timing.crossfade as f32).cos()) * 0.5;
-            let mut mixed: StemFrame = ([0.0; 2], [0.0; 2]);
-            for ch in 0..2 {
-                mixed.0[ch] = previous[i].0[ch] * (1.0 - weight) + segment[i].0[ch] * weight;
-                mixed.1[ch] = previous[i].1[ch] * (1.0 - weight) + segment[i].1[ch] * weight;
-            }
-            ready.push(mixed);
-        }
-        ready.extend_from_slice(&segment[timing.crossfade..timing.step]);
-    } else {
-        ready.extend_from_slice(&segment[..timing.step]);
-    }
-    *previous_tail = Some(segment[timing.step..].to_vec());
-    Ok(ready)
-}
-
-fn send(
-    sender: &SyncSender<Result<Vec<StemFrame>, String>>,
-    mut value: Result<Vec<StemFrame>, String>,
-    cancel: &AtomicBool,
-) -> bool {
-    while !cancel.load(Ordering::Acquire) {
-        match sender.try_send(value) {
-            Ok(()) => return true,
-            Err(TrySendError::Disconnected(_)) => return false,
-            Err(TrySendError::Full(v)) => {
-                value = v;
-                thread::sleep(Duration::from_millis(1));
-            }
-        }
-    }
-    false
-}
 impl Drop for LiveAi {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
