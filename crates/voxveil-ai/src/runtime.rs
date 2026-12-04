@@ -145,3 +145,74 @@ fn infer(
     }
     Ok(samples.to_vec())
 }
+
+#[cfg(test)]
+mod windows_diagnostic_tests {
+    use super::*;
+    use crate::{resample, Model};
+    use std::path::PathBuf;
+
+    fn stats(name: &str, values: &[f32]) {
+        let mut min = f32::INFINITY;
+        let mut max = f32::NEG_INFINITY;
+        let mut sum = 0.0;
+        let mut square = 0.0;
+        let mut nonzero = 0usize;
+        for &x in values {
+            min = min.min(x);
+            max = max.max(x);
+            sum += x as f64;
+            square += (x as f64).powi(2);
+            nonzero += usize::from(x != 0.0);
+        }
+        let mean = sum / values.len() as f64;
+        let rms = (square / values.len() as f64).sqrt();
+        println!("{name}: len={} min={min:.6e} max={max:.6e} mean={mean:.6e} rms={rms:.6e} nonzero={nonzero}", values.len());
+    }
+
+    #[test]
+    #[ignore = "requires local Spleeter weights, ONNX Runtime and real audio"]
+    fn diagnose_spleeter_stages() {
+        let root = PathBuf::from(
+            std::env::var_os("VOXVEIL_VOCAL_TEST").unwrap_or("/home/ubuntu/voxveil-vocal-test".into()),
+        );
+        let directory = std::env::var_os("VOXVEIL_AI_MODEL_DIR")
+            .map(PathBuf::from)
+            .unwrap_or(root.join("ai/sherpa-onnx-spleeter-2stems"));
+        let runtime = PathBuf::from(std::env::var_os("VOXVEIL_ORT_DYLIB").unwrap());
+        let mut reader = hound::WavReader::open(root.join("mix.wav")).unwrap();
+        let input: Vec<f32> = match reader.spec().sample_format {
+            hound::SampleFormat::Float => reader.samples::<f32>().map(Result::unwrap).collect(),
+            hound::SampleFormat::Int => {
+                let scale = (1_u64 << (reader.spec().bits_per_sample - 1)) as f32;
+                reader.samples::<i32>().map(|s| s.unwrap() as f32 / scale).collect()
+            }
+        };
+        let frames48 = Model::Spleeter.latency_frames(48000);
+        let input = &input[..frames48 * 2];
+        stats("input_48k", input);
+        let native_frames = Model::Spleeter.native_chunk_frames();
+        let native = resample::convert(input, 48000, 44100, native_frames).unwrap();
+        stats("native_44k", &native);
+        let mut onnx = OnnxModel::load(Model::Spleeter, &directory, &runtime).unwrap();
+        let spectra = onnx.spectral.analyze(&native);
+        stats("spectra_real", &spectra.iter().map(|z| z.re).collect::<Vec<_>>());
+        stats("spectra_mag", &spectra.iter().map(|z| z.norm()).collect::<Vec<_>>());
+        let width = onnx.spectral.n / 2 + 1;
+        let frames = onnx.spectral.frames;
+        let bins = onnx.spectral.bins;
+        let mut magnitude = Vec::with_capacity(2 * frames * bins);
+        for channel in 0..2 {
+            for frame in 0..frames {
+                let start = (channel * frames + frame) * width;
+                magnitude.extend(spectra[start..start + bins].iter().map(|z| z.norm()));
+            }
+        }
+        stats("model_input", &magnitude);
+        let shape = [2, 1, frames, bins];
+        let vocals = infer(&mut onnx.sessions[0], &shape, magnitude.clone()).unwrap();
+        let accompaniment = infer(&mut onnx.sessions[1], &shape, magnitude).unwrap();
+        stats("raw_vocal_output", &vocals);
+        stats("raw_accompaniment_output", &accompaniment);
+    }
+}
