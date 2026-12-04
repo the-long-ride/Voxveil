@@ -29,7 +29,7 @@ fn spleeter_live_overlapping_windows_keep_up_and_render_real_song() {
         model: Model::Spleeter,
         directory: std::env::var_os("VOXVEIL_AI_MODEL_DIR")
             .map(PathBuf::from)
-            .unwrap_or(root.join("ai/sherpa-onnx-spleeter-2stems-fp16")),
+            .unwrap_or(root.join("ai/sherpa-onnx-spleeter-2stems")),
         runtime: PathBuf::from(std::env::var_os("VOXVEIL_ORT_DYLIB").unwrap()),
     };
     let mut input = read(&root.join("mix.wav"));
@@ -79,10 +79,11 @@ fn spleeter_live_overlapping_windows_keep_up_and_render_real_song() {
         .map(|w| (w[1] - w[0]).abs())
         .fold(0.0f32, f32::max);
     let energy: f64 = song_output.iter().map(|x| (*x as f64).powi(2)).sum();
-    assert!(energy.is_finite() && energy > 1.0);
+    let mean_square = energy / song_output.len() as f64;
+    assert!(energy.is_finite() && mean_square > 1.0e-4);
     assert!(max_step < 0.5);
     println!(
-        "live overlapping real-song ok: load_s={load_seconds:.3} elapsed_s={:.3} delay_s={:.3} energy={energy:.3} max_left_step={max_step:.4}",
+        "live overlapping real-song ok: load_s={load_seconds:.3} elapsed_s={:.3} delay_s={:.3} energy={energy:.3} mean_square={mean_square:.6} max_left_step={max_step:.4}",
         start.elapsed().as_secs_f64(),
         ai.delay_frames() as f64 / 48000.0,
     );

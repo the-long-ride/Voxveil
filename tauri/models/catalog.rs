@@ -51,7 +51,7 @@ mod tests {
     #[test]
     fn default_model_is_pinned_and_commercially_approved() {
         assert_eq!(DEFAULT_MODEL_ID, "mdx-inst-hq3");
-        for (id, files) in [("spleeter-2stems-fp16", 2), (DEFAULT_MODEL_ID, 1)] {
+        for (id, files) in [("spleeter-2stems", 2), (DEFAULT_MODEL_ID, 1)] {
             let model = find(id).expect("bundled model must exist");
             assert_eq!(model.files.len(), files);
             for file in &model.files {

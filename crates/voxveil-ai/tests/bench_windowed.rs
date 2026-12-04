@@ -9,7 +9,7 @@ fn spleeter_windowed_inference_time() {
     );
     let directory = std::env::var_os("VOXVEIL_AI_MODEL_DIR")
         .map(PathBuf::from)
-        .unwrap_or(root.join("ai/sherpa-onnx-spleeter-2stems-fp16"));
+        .unwrap_or(root.join("ai/sherpa-onnx-spleeter-2stems"));
     let library = PathBuf::from(
         std::env::var_os("VOXVEIL_ORT_DYLIB")
             .expect("set VOXVEIL_ORT_DYLIB to the absolute ONNX Runtime library path"),
@@ -37,6 +37,9 @@ fn spleeter_windowed_inference_time() {
         let output = ai.separate_window(window).unwrap();
         let elapsed = start.elapsed().as_secs_f64();
         assert_eq!(output.len(), window.len());
+        let energy = output.iter().map(|sample| (*sample as f64).powi(2)).sum::<f64>()
+            / output.len() as f64;
+        println!("window {index}: seconds={elapsed:.3} mean_square={energy:.6}");
         times.push(elapsed);
     }
     println!("window_seconds={times:?}");

@@ -4,14 +4,14 @@ import test from 'node:test';
 import { inspectCatalog, inspectModelFiles } from './check-model-delivery.mjs';
 
 const approved = [{
-  id: 'spleeter-2stems-fp16',
+  id: 'spleeter-2stems',
   sourceRevision: '0123456789abcdef0123456789abcdef01234567',
   license: 'MIT',
   attribution: 'Deezer / sherpa-onnx',
   licenseUrls: ['https://github.com/deezer/spleeter/blob/master/LICENSE'],
   approximateSizeMb: 40,
   files: [{
-    fileName: 'vocals.fp16.onnx',
+    fileName: 'vocals.onnx',
     downloadUrl: 'https://huggingface.co/example/resolve/0123456789abcdef0123456789abcdef01234567/model.onnx',
     sha256: '0'.repeat(64),
     maxBytes: 20971520,
@@ -64,7 +64,7 @@ test('rejects a catalog URL that does not pin its declared source revision', () 
 
 test('validates all files in multi-file models and rejects missing or unsafe file lists', () => {
   const file = approved[0].files[0];
-  const files = [file, { ...file, fileName: 'accompaniment.fp16.onnx' }];
+  const files = [file, { ...file, fileName: 'accompaniment.onnx' }];
   assert.deepEqual(inspectCatalog([{ ...approved[0], files }]), []);
   assert.match(inspectCatalog([{ ...approved[0], files: [...files, file] }]).join('\n'), /unique safe filename/);
   assert.match(inspectCatalog([{ ...approved[0], files: [file, { ...file, fileName: '../escape.onnx', sha256: '' }] }]).join('\n'), /SHA-256/);

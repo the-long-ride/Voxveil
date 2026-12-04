@@ -6,7 +6,7 @@ import { useAiModelManager } from '../engine/useAiModelManager';
 
 export function AiModelsSettings({ preferences, onChange, onActiveModelRemoved }: { preferences: AiPreferences; onChange: (next: AiPreferences) => void; onActiveModelRemoved?: () => void }) {
   const { t } = useTranslation();
-  const spleeter = useAiModelManager(() => { if (preferences.model === 'spleeter-2stems-fp16') onActiveModelRemoved?.(); }, 'spleeter-2stems-fp16');
+  const spleeter = useAiModelManager(() => { if (preferences.model === 'spleeter-2stems') onActiveModelRemoved?.(); }, 'spleeter-2stems');
   const mdx = useAiModelManager(() => { if (preferences.model === 'mdx-inst-hq3') onActiveModelRemoved?.(); }, 'mdx-inst-hq3');
   return <section className="settings-group" aria-label={t('aiPlayer.models')}>
     <h2>{t('aiPlayer.models')}</h2>

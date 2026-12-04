@@ -27,7 +27,7 @@ mod tests {
         let old = root.join(RETIRED[0]);
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join("weights.onnx"), b"retired download").unwrap();
-        let current = root.join("spleeter-2stems-fp16");
+        let current = root.join("spleeter-2stems");
         fs::create_dir_all(&current).unwrap();
         fs::write(current.join("vocals.onnx"), b"keep").unwrap();
         cleanup(&root).unwrap();
