@@ -133,13 +133,13 @@ fn real_discontinuity_rebuffers_and_recovers_without_old_stems_or_leaked_workers
         sample(&mut processor, &engines, 0.4);
     }
     assert_eq!(processor.status, SystemAiStatus::Running);
-    let update = processor.capture_packet(&mut timeline, 100, 1, true, false, false);
+    let update = processor.capture_packet(&mut timeline, 20_000, 1, true, false, false);
     assert!(update.resync_ai);
     assert_eq!(processor.status, SystemAiStatus::Buffering);
     assert_eq!(engines.created.load(Ordering::SeqCst), 2);
     for n in 0..300 {
         if n != 0 {
-            processor.capture_packet(&mut timeline, 100 + n, 1, false, false, false);
+            processor.capture_packet(&mut timeline, 20_000 + n, 1, false, false, false);
         }
         let value = sample(&mut processor, &engines, 0.8);
         if n >= 256 {
@@ -153,6 +153,24 @@ fn real_discontinuity_rebuffers_and_recovers_without_old_stems_or_leaked_workers
     assert_eq!(engines.created.load(Ordering::SeqCst), 3);
     drop(processor);
     wait_for(|| engines.alive.load(Ordering::SeqCst) == 0);
+}
+
+
+#[test]
+fn short_capture_holes_bridge_without_restarting_ai() {
+    let engines = Engines::default();
+    let mut processor = processor(engines.clone());
+    let mut timeline = CaptureTimeline::default();
+    for n in 0..100 {
+        processor.capture_packet(&mut timeline, n, 1, n == 0, false, false);
+        sample(&mut processor, &engines, 0.4);
+    }
+    assert_eq!(processor.status, SystemAiStatus::Running);
+    let update = processor.capture_packet(&mut timeline, 200, 1, true, false, false);
+    assert!(!update.resync_ai);
+    assert_eq!(update.gap, 100);
+    assert_eq!(processor.status, SystemAiStatus::Running);
+    assert_eq!(engines.created.load(Ordering::SeqCst), 1);
 }
 
 #[test]

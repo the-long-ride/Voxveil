@@ -269,6 +269,28 @@ fn drift_adjustment_interpolates_complete_stereo_frames() {
 }
 
 #[test]
+fn known_capture_gap_and_batch_fit_without_dropping_audio() {
+    let mut buffer = RelayBuffer::new(4_800, 48_000);
+    let steady = vec![1; buffer.render_capacity * FRAME_BYTES];
+    let gap = vec![0; MAX_KNOWN_CAPTURE_GAP_FRAMES * FRAME_BYTES];
+    let packet = vec![2; MAX_CAPTURE_FRAMES * FRAME_BYTES];
+    for chunk in steady.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) {
+        buffer.push_capture(chunk);
+    }
+    for chunk in gap.chunks(MAX_CAPTURE_FRAMES * FRAME_BYTES) {
+        buffer.push_capture(chunk);
+    }
+    buffer.push_capture(&packet);
+    assert_eq!(
+        buffer.queued_frames(),
+        buffer.reserve + buffer.render_capacity + MAX_KNOWN_CAPTURE_GAP_FRAMES + MAX_CAPTURE_FRAMES
+    );
+    let start = (buffer.reserve + buffer.render_capacity) * FRAME_BYTES;
+    assert!(buffer.bytes.range(start..start + gap.len()).all(|byte| *byte == 0));
+    assert!(buffer.bytes.range(start + gap.len()..).all(|byte| *byte == 2));
+}
+
+#[test]
 fn sustained_overrun_drops_old_whole_frames_before_capacity_growth() {
     let mut buffer = RelayBuffer::new(16, 48_000);
     let capacity = buffer.bytes.capacity();
@@ -276,13 +298,9 @@ fn sustained_overrun_drops_old_whole_frames_before_capacity_growth() {
     let newer = [2; MAX_CAPTURE_FRAMES * FRAME_BYTES];
     buffer.push_capture(&older);
     buffer.push_capture(&newer);
-    assert_eq!(buffer.queued_frames(), MIN_QUEUE_LIMIT_FRAMES);
+    assert_eq!(buffer.queued_frames(), buffer.reserve + 2 * MAX_CAPTURE_FRAMES);
     assert_eq!(buffer.bytes.capacity(), capacity);
-    assert!(
-        buffer
-            .bytes
-            .iter()
-            .copied()
-            .eq(older.into_iter().chain(newer))
-    );
+    let start = buffer.reserve * FRAME_BYTES;
+    assert!(buffer.bytes.range(..start).all(|byte| *byte == 0));
+    assert!(buffer.bytes.range(start..).copied().eq(older.into_iter().chain(newer)));
 }

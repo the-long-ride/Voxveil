@@ -5,9 +5,14 @@ mod clock;
 #[cfg(windows)]
 pub(crate) use clock::RenderClock;
 use clock::{ClockPosition, DriftTracker};
+#[path = "relay_reserve.rs"]
+mod reserve;
+use reserve::ReserveCorrection;
 
 pub(crate) const FRAME_BYTES: usize = 8;
 pub(crate) const MAX_CAPTURE_FRAMES: usize = 4096;
+// Capture holes up to about 200 ms at 48 kHz can be represented exactly as silence.
+pub(crate) const MAX_KNOWN_CAPTURE_GAP_FRAMES: usize = 9_600;
 pub(crate) const DEVICE_BUFFER_MS: usize = 100;
 const RESERVE_MS: usize = 64;
 const MIN_QUEUE_LIMIT_FRAMES: usize = 8192;
@@ -20,6 +25,7 @@ pub(crate) struct CaptureTimeline {
 
 pub(crate) struct CaptureUpdate {
     pub gap: usize,
+    pub overlap: usize,
     pub resync_ai: bool,
     pub reset_clock: bool,
     pub first: bool,
@@ -41,10 +47,24 @@ impl CaptureTimeline {
         }
         let previous_end = self.next_frame;
         let gap = self.missing_frames(position, frames, discontinuity, timestamp_error);
+        let overlap = (!timestamp_error)
+            .then_some(previous_end)
+            .flatten()
+            .and_then(|expected| expected.checked_sub(position))
+            .filter(|overlap| *overlap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+            .unwrap_or(0) as usize;
         let jumped = !timestamp_error && previous_end.is_some_and(|expected| expected != position);
+        let unrecoverable_jump = !timestamp_error
+            && previous_end.is_some_and(|expected| {
+                position
+                    .checked_sub(expected)
+                    .map(|missing| missing > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+                    .unwrap_or_else(|| expected - position > MAX_KNOWN_CAPTURE_GAP_FRAMES as u64)
+            });
         CaptureUpdate {
             gap,
-            resync_ai: !first && !resumed && (discontinuity || jumped),
+            overlap,
+            resync_ai: !first && !resumed && unrecoverable_jump,
             reset_clock: first || resumed || discontinuity || timestamp_error || jumped,
             first,
             previous_end,
@@ -63,17 +83,25 @@ impl CaptureTimeline {
         }
 
         let previous_end = self.next_frame;
-        self.next_frame = position.checked_add(frames as u64);
+        let packet_end = position.checked_add(frames as u64);
         let Some(expected) = previous_end else {
+            self.next_frame = packet_end;
             return 0;
+        };
+        let overlap = expected.saturating_sub(position);
+        self.next_frame = if position < expected && overlap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64 {
+            Some(expected.max(packet_end.unwrap_or(expected)))
+        } else {
+            packet_end
         };
         if !discontinuity && position == expected {
             return 0;
         }
 
-        // A flag alone gives no gap length. Rebase on backwards or implausibly large jumps.
+        // A flag alone gives no gap length. Rebase on backwards or implausibly large jumps;
+        // smaller known holes are represented as silence without restarting the stream.
         match position.checked_sub(expected) {
-            Some(gap) if gap <= MAX_CAPTURE_FRAMES as u64 => gap as usize,
+            Some(gap) if gap <= MAX_KNOWN_CAPTURE_GAP_FRAMES as u64 => gap as usize,
             _ => 0,
         }
     }
@@ -94,7 +122,8 @@ impl RelayBuffer {
         let sample_rate = sample_rate as usize;
         let reserve = (sample_rate * RESERVE_MS).div_ceil(1_000);
         let queue_limit =
-            (render_capacity + reserve + MAX_CAPTURE_FRAMES).max(MIN_QUEUE_LIMIT_FRAMES);
+            (render_capacity + reserve + MAX_KNOWN_CAPTURE_GAP_FRAMES + MAX_CAPTURE_FRAMES)
+            .max(MIN_QUEUE_LIMIT_FRAMES);
         let mut bytes = VecDeque::with_capacity(queue_limit * FRAME_BYTES);
         bytes.resize(reserve * FRAME_BYTES, 0);
         Self {
@@ -211,64 +240,6 @@ impl RelayBuffer {
         if insert {
             self.bytes.extend(b);
         }
-    }
-}
-
-#[derive(Default)]
-struct ReserveCorrection {
-    baseline: Option<usize>,
-    direction: i8,
-    outside_frames: usize,
-    credit: usize,
-}
-
-impl ReserveCorrection {
-    fn clear_pending(&mut self) {
-        self.direction = 0;
-        self.outside_frames = 0;
-        self.credit = 0;
-    }
-
-    fn correct(
-        &mut self,
-        fill: usize,
-        target: usize,
-        reserve: usize,
-        captured: usize,
-        confirmation_frames: usize,
-    ) -> i8 {
-        let baseline = *self
-            .baseline
-            .get_or_insert_with(|| fill.clamp(target - reserve * 3 / 4, target));
-        let displacement = fill as isize - baseline as isize;
-        if self.outside_frames >= confirmation_frames {
-            if displacement * isize::from(self.direction) >= -(reserve as isize / 4) {
-                self.clear_pending();
-                return 0;
-            }
-        } else {
-            if displacement.unsigned_abs() <= reserve / 2 {
-                self.clear_pending();
-                return 0;
-            }
-            let direction = -displacement.signum() as i8;
-            if direction != self.direction {
-                self.clear_pending();
-                self.direction = direction;
-            }
-            self.outside_frames += captured;
-            if self.outside_frames < confirmation_frames {
-                return 0;
-            }
-        }
-
-        const FRAMES_PER_CORRECTION: usize = 4_000;
-        self.credit += captured;
-        if self.credit < FRAMES_PER_CORRECTION {
-            return 0;
-        }
-        self.credit -= FRAMES_PER_CORRECTION;
-        self.direction
     }
 }
 

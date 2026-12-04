@@ -26,23 +26,37 @@ fn clock_metadata_errors_do_not_mean_audio_was_lost() {
     let invalid = timeline.observe(0, 480, false, true, false);
     assert!(invalid.reset_clock);
     assert!(!invalid.resync_ai);
+    assert_eq!(invalid.overlap, 0);
     assert!(!timeline.observe(10_960, 480, false, false, false).resync_ai);
     assert!(!timeline.observe(11_440, 480, false, false, false).resync_ai);
 }
 
 #[test]
-fn real_losses_and_position_jumps_resync_but_idle_resume_does_not() {
-    for (position, flagged) in [(480, true), (600, false), (10_000, false), (0, false)] {
+fn known_losses_continue_ai_but_unrecoverable_jumps_resync() {
+    for (position, flagged) in [(480, true), (600, false), (10_000, false)] {
         let mut timeline = CaptureTimeline::default();
         timeline.observe(0, 480, false, false, false);
         let loss = timeline.observe(position, 480, flagged, false, false);
-        assert!(loss.resync_ai && loss.reset_clock);
+        assert!(!loss.resync_ai && loss.reset_clock);
         assert!(
             !timeline
                 .observe(position + 480, 480, false, false, false)
                 .resync_ai
         );
     }
+    let mut timeline = CaptureTimeline::default();
+    timeline.observe(0, 480, false, false, false);
+    let overlap = timeline.observe(0, 480, false, false, false);
+    assert!(!overlap.resync_ai && overlap.reset_clock);
+    assert_eq!(overlap.overlap, 480);
+    let after = timeline.observe(480, 480, false, false, false);
+    assert_eq!(after.overlap, 0);
+    assert!(!after.resync_ai);
+
+    let mut timeline = CaptureTimeline::default();
+    timeline.observe(0, 480, false, false, false);
+    let loss = timeline.observe(20_000, 480, false, false, false);
+    assert!(loss.resync_ai && loss.reset_clock);
     let mut timeline = CaptureTimeline::default();
     timeline.observe(99_000, 480, false, false, false);
     let resume = timeline.observe(2_000_000, 480, true, false, true);

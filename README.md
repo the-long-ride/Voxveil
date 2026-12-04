@@ -34,10 +34,11 @@ requires the separate **Use AI for system-wide audio** opt-in, always uses Splee
 independently of the player selection, and
 applies to the WASAPI relay, not physical APOs. It runs overlapping full-size
 Spleeter windows every 500 ms and consumes their recent tails, reducing the
-fixed AI delay to 0.95 seconds (about 1.1 seconds with device/reserve buffering)
+fixed AI delay to 1.15 seconds (about 1.3 seconds with device/reserve buffering)
 at the cost of repeated inference. **video and games can still be noticeably out
 of sync**. Stems stay separate for live slider
-changes. Real capture discontinuities restart AI buffering; startup flags and
+changes. Capture holes up to about 200 ms are bridged as silence; only
+unrecoverable capture-timeline jumps restart AI buffering. Startup flags and
 timestamp-only errors do not disable AI. A missed inference deadline is logged
 and crossfades to DSP; toggle processing to retry. Events go to stderr and a bounded
 `relay-ai.log` in the application log directory. Engine/opt-in changes restart the
