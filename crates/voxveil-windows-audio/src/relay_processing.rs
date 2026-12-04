@@ -9,6 +9,8 @@ use voxveil_dsp::SpectralCenterSuppressor;
 use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
 
 struct SharedAiLoad {
+    config: AiPlaybackConfig,
+    rate: u32,
     state: Mutex<Option<Result<SharedWindowEngine, String>>>,
     ready: Condvar,
 }
@@ -16,10 +18,19 @@ struct SharedAiLoad {
 impl SharedAiLoad {
     fn start(config: AiPlaybackConfig, rate: u32) -> Arc<Self> {
         let shared = Arc::new(Self {
+            config,
+            rate,
             state: Mutex::new(None),
             ready: Condvar::new(),
         });
-        let loading = Arc::clone(&shared);
+        Self::spawn_load(&shared);
+        shared
+    }
+
+    fn spawn_load(shared: &Arc<Self>) {
+        let loading = Arc::clone(shared);
+        let config = shared.config.clone();
+        let rate = shared.rate;
         std::thread::spawn(move || {
             let result = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
                 .map(SharedWindowEngine::new)
@@ -29,7 +40,6 @@ impl SharedAiLoad {
                 loading.ready.notify_all();
             }
         });
-        shared
     }
 
     fn is_ready(&self) -> bool {
@@ -39,19 +49,28 @@ impl SharedAiLoad {
             .unwrap_or(false)
     }
 
-    fn wait_ready(&self) -> Result<SharedWindowEngine, String> {
+    fn wait_ready(self: &Arc<Self>) -> Result<SharedWindowEngine, String> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| "AI model load state was poisoned".to_string())?;
         loop {
-            if let Some(result) = state.as_ref() {
-                return result.clone();
+            match state.as_ref() {
+                Some(Ok(engine)) => return Ok(engine.clone()),
+                Some(Err(error)) => {
+                    let error = error.clone();
+                    *state = None;
+                    drop(state);
+                    Self::spawn_load(self);
+                    return Err(error);
+                }
+                None => {
+                    state = self
+                        .ready
+                        .wait(state)
+                        .map_err(|_| "AI model load state was poisoned".to_string())?;
+                }
             }
-            state = self
-                .ready
-                .wait(state)
-                .map_err(|_| "AI model load state was poisoned".to_string())?;
         }
     }
 }
