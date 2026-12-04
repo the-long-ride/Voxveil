@@ -11,15 +11,21 @@ use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
 struct SharedAiLoad {
     config: AiPlaybackConfig,
     rate: u32,
+    log_path: Option<std::path::PathBuf>,
     state: Mutex<Option<Result<SharedWindowEngine, String>>>,
     ready: Condvar,
 }
 
 impl SharedAiLoad {
-    fn start(config: AiPlaybackConfig, rate: u32) -> Arc<Self> {
+    fn start(
+        config: AiPlaybackConfig,
+        rate: u32,
+        log_path: Option<std::path::PathBuf>,
+    ) -> Arc<Self> {
         let shared = Arc::new(Self {
             config,
             rate,
+            log_path,
             state: Mutex::new(None),
             ready: Condvar::new(),
         });
@@ -35,6 +41,15 @@ impl SharedAiLoad {
             let result = WindowedAi::load(config.model, rate, &config.directory, &config.runtime)
                 .map(SharedWindowEngine::new)
                 .map_err(|e| format!("AI runtime/model load failed: {e:?}"));
+            let outcome = match &result {
+                Ok(_) => "completed",
+                Err(error) => error.as_str(),
+            };
+            crate::relay_ai_log::event(
+                loading.log_path.as_deref(),
+                &format!("AI model preload {outcome}"),
+                "preparing relay inference",
+            );
             if let Ok(mut state) = loading.state.lock() {
                 *state = Some(result);
                 loading.ready.notify_all();
@@ -84,6 +99,10 @@ pub(crate) struct RelayProcessor {
     last: [f32; 2],
     fade: usize,
     log_path: Option<std::path::PathBuf>,
+    logged_ai_ready: bool,
+    logged_ai_running: bool,
+    logged_ai_output: bool,
+    logged_capture_input: bool,
 }
 impl RelayProcessor {
     pub fn fill_idle(
@@ -119,7 +138,7 @@ impl RelayProcessor {
     ) -> Self {
         let ai_factory = options.config.map(|config| {
             let window = config.model.latency_frames(rate);
-            let shared = SharedAiLoad::start(config, rate);
+            let shared = SharedAiLoad::start(config, rate, options.log_path.clone());
             Box::new(move || {
                 let ready = shared.is_ready();
                 let loading = Arc::clone(&shared);
@@ -149,6 +168,10 @@ impl RelayProcessor {
             last: [0.0; 2],
             fade: 0,
             log_path: options.log_path,
+            logged_ai_ready: false,
+            logged_ai_running: false,
+            logged_ai_output: false,
+            logged_capture_input: false,
         }
     }
     pub fn set_level(&mut self, level: u8) {
@@ -203,6 +226,14 @@ impl RelayProcessor {
         self.fade = 256;
     }
     pub fn process(&mut self, bytes: &mut [u8], silent: bool) -> Result<(), String> {
+        if !silent && bytes.iter().any(|byte| *byte != 0) && !self.logged_capture_input {
+            self.logged_capture_input = true;
+            crate::relay_ai_log::event(
+                self.log_path.as_deref(),
+                "relay capture input became non-silent",
+                "processing captured samples",
+            );
+        }
         let pcm: Vec<f32> = if self.ai.is_some() {
             bytes
                 .chunks_exact(4)
@@ -225,11 +256,35 @@ impl RelayProcessor {
         if let Some(ai) = self.ai.as_mut() {
             match ai.process(&pcm, self.level) {
                 Ok((mixed, buffering)) => {
+                    if ai.is_ready() && !self.logged_ai_ready {
+                        self.logged_ai_ready = true;
+                        crate::relay_ai_log::event(
+                            self.log_path.as_deref(),
+                            "AI inference engine ready",
+                            "feeding live capture",
+                        );
+                    }
                     self.status = if buffering {
                         SystemAiStatus::Buffering
                     } else {
                         SystemAiStatus::Running
                     };
+                    if !buffering && !self.logged_ai_running {
+                        self.logged_ai_running = true;
+                        crate::relay_ai_log::event(
+                            self.log_path.as_deref(),
+                            "AI fixed-delay output started",
+                            "relay status running",
+                        );
+                    }
+                    if !self.logged_ai_output && mixed.iter().any(|sample| sample.abs() > 1e-5) {
+                        self.logged_ai_output = true;
+                        crate::relay_ai_log::event(
+                            self.log_path.as_deref(),
+                            "AI output became non-silent",
+                            "writing mixed stems",
+                        );
+                    }
                     for (target, sample) in bytes.chunks_exact_mut(4).zip(mixed) {
                         target.copy_from_slice(&sample.to_le_bytes());
                     }

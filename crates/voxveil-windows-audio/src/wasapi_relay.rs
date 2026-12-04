@@ -1,6 +1,6 @@
 use std::sync::{
-    Arc, Mutex,
     mpsc::{Receiver, TryRecvError},
+    Arc, Mutex,
 };
 use std::time::Duration;
 
@@ -8,8 +8,8 @@ use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus};
 use wasapi::{Device, DeviceEnumerator, Direction, SampleType, StreamMode};
 
 use crate::relay_buffer::{
-    CaptureTimeline, DEVICE_BUFFER_MS, FRAME_BYTES, MAX_CAPTURE_FRAMES,
-    MAX_KNOWN_CAPTURE_GAP_FRAMES, RelayBuffer, RenderClock,
+    CaptureTimeline, RelayBuffer, RenderClock, DEVICE_BUFFER_MS, FRAME_BYTES, MAX_CAPTURE_FRAMES,
+    MAX_KNOWN_CAPTURE_GAP_FRAMES,
 };
 use crate::relay_engine::{RelayCommand, RelayRuntimeState, RelaySpec};
 use crate::relay_idle::IdleCapture;
@@ -233,7 +233,8 @@ fn run_relay_worker_inner(
             } else {
                 queue.observe_clocks(info.index, info.timestamp, || render_clock.position());
             }
-            for buffer in gap_buffer[..gap * FRAME_BYTES].chunks_mut(MAX_CAPTURE_FRAMES * FRAME_BYTES)
+            for buffer in
+                gap_buffer[..gap * FRAME_BYTES].chunks_mut(MAX_CAPTURE_FRAMES * FRAME_BYTES)
             {
                 if let Err(error) = processor.process(buffer, true) {
                     break 'relay Err(error.to_string());
@@ -242,7 +243,7 @@ fn run_relay_worker_inner(
             }
             let buffer = &mut capture_buffer[overlap * FRAME_BYTES..read_frames * FRAME_BYTES];
             if !buffer.is_empty() {
-                if let Err(error) = processor.process(buffer, info.flags.silent) {
+                if let Err(error) = processor.process(buffer, false) {
                     break 'relay Err(error.to_string());
                 }
                 queue.push_capture(buffer);

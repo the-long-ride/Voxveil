@@ -58,7 +58,10 @@ mod tests {
 
     #[test]
     fn supplied_processor_is_retained_across_packets() {
-        let mut processor = StatefulGain { calls: 0, gain: 0.5 };
+        let mut processor = StatefulGain {
+            calls: 0,
+            gain: 0.5,
+        };
         let mut first = stereo_bytes(0.8, -0.4);
         let mut second = stereo_bytes(0.2, 0.6);
 
@@ -72,7 +75,10 @@ mod tests {
 
     #[test]
     fn silent_capture_packet_still_advances_processor_state() {
-        let mut processor = StatefulGain { calls: 0, gain: 0.5 };
+        let mut processor = StatefulGain {
+            calls: 0,
+            gain: 0.5,
+        };
         let mut packet = stereo_bytes(0.8, -0.4);
 
         process_capture_f32le_stereo(&mut packet, true, &mut processor).unwrap();
@@ -83,7 +89,10 @@ mod tests {
 
     #[test]
     fn rejects_partial_frames() {
-        let mut processor = StatefulGain { calls: 0, gain: 1.0 };
+        let mut processor = StatefulGain {
+            calls: 0,
+            gain: 1.0,
+        };
         assert!(process_f32le_stereo(&mut [0; 7], &mut processor).is_err());
         assert_eq!(processor.calls, 0);
     }
