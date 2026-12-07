@@ -27,7 +27,7 @@ pub async fn open_audio_file(
 ) -> Result<AudioPlaybackSnapshot, String> {
     #[cfg(target_os = "windows")]
     {
-        let (route, endpoint, level, profile) = {
+        let (route, mut endpoint, level, profile) = {
             let current = state.lock()?;
             (
                 current.audio_route_choice,
@@ -36,10 +36,6 @@ pub async fn open_audio_file(
                 current.classic_suppression_profile,
             )
         };
-        if route != AudioRouteChoice::OwnedFilePlayback {
-            return Err("select the local-file playback route before opening a file".into());
-        }
-
         let Some(path) = rfd::FileDialog::new()
             .set_title("Open a music file in Voxveil")
             .add_filter("Music files", &["mp3", "wav", "flac", "ogg"])
@@ -48,7 +44,6 @@ pub async fn open_audio_file(
             return Ok(controller.playback_snapshot());
         };
 
-        controller.set_enabled(false, level)?;
         let ai = prepare_with_selection(&state, |engine, model| {
             let ready = engine != voxveil_types::ProcessingEngineKind::Dsp
                 && crate::models::ai_runtime_ready(&app).unwrap_or(false);
@@ -63,6 +58,29 @@ pub async fn open_audio_file(
                 Ok(None)
             }
         })?;
+        controller.set_enabled(false, level)?;
+        if route != AudioRouteChoice::OwnedFilePlayback {
+            let mut preferences = crate::config::windows_audio::load(&app)?;
+            if let Some(saved_endpoint) = preferences.physical_output_endpoint_id.clone() {
+                if controller
+                    .physical_outputs()?
+                    .into_iter()
+                    .any(|output| output.endpoint_id == saved_endpoint)
+                {
+                    endpoint = Some(saved_endpoint);
+                } else {
+                    endpoint = None;
+                }
+            }
+            preferences.route_choice = AudioRouteChoice::OwnedFilePlayback;
+            crate::config::windows_audio::save(&app, &preferences)?;
+            let snapshot = controller
+                .set_interception_policy(AudioRouteChoice::OwnedFilePlayback.interception_policy())?;
+            let mut current = state.lock()?;
+            current.audio_route_choice = AudioRouteChoice::OwnedFilePlayback;
+            current.audio_route_error = None;
+            current.apply_backend(&snapshot);
+        }
         controller.open_owned_playback(path, endpoint, level, profile, ai)
     }
 

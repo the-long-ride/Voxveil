@@ -120,6 +120,18 @@ describe('useVoxveilState', () => {
     expect(result.current.audioRouteError).toBe('route could not start');
   });
 
+  it('keeps the system route when the file picker is cancelled', async () => {
+    (window as Window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
+    client.openAudioFile.mockResolvedValueOnce(stoppedPlayback);
+    const { result } = renderHook(() => useVoxveilState());
+    await waitFor(() => expect(result.current.state.audioRouteChoice).toBe('physical-apo'));
+
+    await act(async () => result.current.openAudioFile());
+
+    expect(result.current.state.audioRouteChoice).toBe('physical-apo');
+    expect(result.current.state.masterEnabled).toBe(true);
+  });
+
   it('opens a local file and routes transport controls through the command boundary', async () => {
     (window as Window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
     const playing: AudioPlaybackSnapshot = {
