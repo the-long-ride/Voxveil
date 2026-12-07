@@ -12,8 +12,8 @@ describe('navigation', () => {
     expect(mobileNavigation().map((item) => item.id)).not.toContain('engine');
   });
 
-  it('shows Player navigation only for the owned-file route', () => {
-    expect(navigationForAudioRoute('physical-apo').map((item) => item.id)).not.toContain('playback');
+  it('shows Player navigation without requiring a route setup step', () => {
+    expect(navigationForAudioRoute('physical-apo').map((item) => item.id)).toContain('playback');
     expect(navigationForAudioRoute('owned-file-playback').map((item) => item.id)).toContain('playback');
     expect(mobileNavigation('owned-file-playback').map((item) => item.id)).toContain('playback');
     expect(navigationForAudioRoute('owned-file-playback').map((item) => item.id)).toContain('settings');

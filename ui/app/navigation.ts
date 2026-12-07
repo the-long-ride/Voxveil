@@ -22,10 +22,8 @@ const PLAYBACK_NAVIGATION_ITEM: NavigationItem = {
   mobile: true,
 };
 
-export function navigationForAudioRoute(route: AudioRouteChoice): readonly NavigationItem[] {
-  return route === 'owned-file-playback'
-    ? [...NAVIGATION.slice(0, 3), PLAYBACK_NAVIGATION_ITEM, ...NAVIGATION.slice(3)]
-    : NAVIGATION;
+export function navigationForAudioRoute(_route: AudioRouteChoice): readonly NavigationItem[] {
+  return [...NAVIGATION.slice(0, 3), PLAYBACK_NAVIGATION_ITEM, ...NAVIGATION.slice(3)];
 }
 
 export function routeAfterAudioRouteChoiceChanged(

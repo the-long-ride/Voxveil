@@ -98,10 +98,6 @@ export function useVoxveilState() {
     }
   }, [client, native, state.audioRouteChoice]);
 
-  const updatePlayback = useCallback((playback: AudioPlaybackSnapshot) => {
-    setState((current) => ({ ...current, playback }));
-  }, []);
-
   useEffect(() => {
     if (!native || state.audioRouteChoice !== 'owned-file-playback') return;
     let active = true;
@@ -201,8 +197,17 @@ export function useVoxveilState() {
     }
   }, [client, native]);
 
+  const playbackLoaded = useCallback((playback: AudioPlaybackSnapshot) => {
+    setState((current) => playback.fileName === null ? { ...current, playback } : {
+      ...current,
+      playback,
+      audioRouteChoice: 'owned-file-playback',
+      masterEnabled: false,
+    });
+  }, []);
+
   const playbackControls = usePlaybackControls(
-    native, client, refreshPlayback, setPlaybackOperationError, updatePlayback,
+    native, client, refreshPlayback, setPlaybackOperationError, playbackLoaded,
   );
 
   const setMasterEnabled = (masterEnabled: boolean) => {
