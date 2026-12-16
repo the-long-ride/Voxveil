@@ -1,8 +1,8 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AudioPlaybackSnapshot, SystemAudioInstallResult, VoxveilState } from '../lib/types';
+import type { SystemAudioInstallResult, VoxveilState } from '../lib/types';
 
-import { nativeState, stoppedPlayback, playbackEndpoints } from './voxveilStateTestFixtures';
+import { makePlayingFlacSnapshot, nativeState, stoppedPlayback, playbackEndpoints } from './voxveilStateTestFixtures';
 
 const client = vi.hoisted(() => ({
   getState: vi.fn(async () => nativeState),
@@ -134,15 +134,7 @@ describe('useVoxveilState', () => {
 
   it('opens a local file and routes transport controls through the command boundary', async () => {
     (window as Window & { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
-    const playing: AudioPlaybackSnapshot = {
-      ...stoppedPlayback,
-      status: 'playing',
-      fileName: 'song.flac',
-      sampleRate: 48_000,
-      totalFrames: 96_000,
-      outputEndpointId: 'native-output',
-      outputName: 'Native Output',
-    };
+    const playing = makePlayingFlacSnapshot();
     client.openAudioFile.mockResolvedValueOnce(playing);
     client.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useVoxveilState());
