@@ -1,6 +1,15 @@
 {
   "identifier": "default",
-  "description": "Minimal capability set for the Voxveil main window.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "Core permissions for the main window, without the extra default commands introduced in Tauri 2.13.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:path:deny-resolve-external-bin",
+    "core:tray:deny-set-icon-templated",
+    "core:tray:deny-set-native-icon",
+    "core:tray:deny-set-show-menu-on-right-click",
+    "core:tray:deny-show-menu"
+  ]
 }
