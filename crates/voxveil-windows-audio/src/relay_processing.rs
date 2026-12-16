@@ -1,12 +1,12 @@
 use crate::sample::process_capture_f32le_stereo;
 use std::sync::{Arc, Condvar, Mutex};
 use voxveil_ai::{
+    WindowedAi,
     live::{LiveAi, LiveError, SharedWindowEngine, WindowEngine},
     player::AiPlaybackConfig,
-    WindowedAi,
 };
-use voxveil_dsp::SpectralCenterSuppressor;
-use voxveil_types::{ClassicSuppressionProfile, SystemAiStatus, VocalLevel};
+use voxveil_dsp::ClassicEngine;
+use voxveil_types::{ClassicSuppressionProfile, ProcessingEngineKind, SystemAiStatus, VocalLevel};
 
 struct SharedAiLoad {
     config: AiPlaybackConfig,
@@ -76,7 +76,8 @@ impl SharedAiLoad {
 }
 
 pub(crate) struct RelayProcessor {
-    dsp: SpectralCenterSuppressor,
+    dsp: ClassicEngine,
+    preserve_ai_fallback: bool,
     ai: Option<LiveAi>,
     ai_factory: Option<Box<dyn Fn() -> LiveAi + Send>>,
     pub status: SystemAiStatus,
@@ -117,6 +118,8 @@ impl RelayProcessor {
         profile: ClassicSuppressionProfile,
         options: crate::RelayAiOptions,
     ) -> Self {
+        let preserve_ai_fallback =
+            options.config.is_some() || options.engine == ProcessingEngineKind::Ai;
         let ai_factory = options.config.map(|config| {
             let window = config.model.latency_frames(rate);
             let shared = SharedAiLoad::start(config, rate);
@@ -137,11 +140,12 @@ impl RelayProcessor {
             SystemAiStatus::Off
         };
         Self {
-            dsp: SpectralCenterSuppressor::new(
+            dsp: ClassicEngine::new(
                 rate,
                 VocalLevel::new(level.min(100) as f32 / 100.0).unwrap(),
-                profile,
+                classic_relay_profile(profile, preserve_ai_fallback),
             ),
+            preserve_ai_fallback,
             ai,
             ai_factory,
             status,
@@ -157,7 +161,8 @@ impl RelayProcessor {
             .set_vocal_level(VocalLevel::new(self.level as f32 / 100.0).unwrap());
     }
     pub fn set_profile(&mut self, profile: ClassicSuppressionProfile) {
-        self.dsp.set_profile(profile);
+        self.dsp
+            .set_profile(classic_relay_profile(profile, self.preserve_ai_fallback));
     }
     pub fn capture_packet(
         &mut self,
@@ -257,6 +262,19 @@ impl RelayProcessor {
             self.fade = self.fade.saturating_sub(1);
         }
         Ok(())
+    }
+}
+
+// Isolation is specific to Classic relay. Preserve the shorter existing fallback for
+// active AI relays and explicit AI requests, including before or after AI availability.
+fn classic_relay_profile(
+    profile: ClassicSuppressionProfile,
+    preserve_ai_fallback: bool,
+) -> ClassicSuppressionProfile {
+    if preserve_ai_fallback && profile == ClassicSuppressionProfile::Isolation {
+        ClassicSuppressionProfile::Strong
+    } else {
+        profile
     }
 }
 
