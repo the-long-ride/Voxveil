@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::{
     Arc, Mutex,
@@ -8,18 +9,22 @@ use std::thread;
 use std::time::Duration;
 
 use voxveil_audio_core::AudioProcessor;
-use voxveil_dsp::SpectralCenterSuppressor;
+use voxveil_dsp::ClassicEngine;
 use voxveil_media::{MAX_READ_FRAMES, MediaDecoder};
-use voxveil_types::{ClassicSuppressionProfile, VocalLevel};
-
-use crate::device::EndpointDescriptor;
-
-use super::playback_output::{PlaybackOutput, WasapiOutput};
-use super::{
-    MAX_QUEUE_FRAMES, OwnedPlaybackSnapshot, PLAYBACK_DECODE_FRAMES, PlaybackCommand,
-    PlaybackStatus, set_playback_state,
+use voxveil_types::{
+    AudioPlaybackSnapshot as OwnedPlaybackSnapshot, AudioPlaybackStatus as PlaybackStatus,
+    ClassicSuppressionProfile, VocalLevel,
 };
 
+#[cfg(windows)]
+use super::playback_output::WasapiOutput;
+#[cfg(windows)]
+use crate::device::EndpointDescriptor;
+use crate::playback_contract::{
+    MAX_QUEUE_FRAMES, PLAYBACK_DECODE_FRAMES, PlaybackCommand, PlaybackOutput, set_playback_state,
+};
+
+#[cfg(windows)]
 pub(super) fn run_playback_worker(
     path: PathBuf,
     endpoint: EndpointDescriptor,
@@ -55,8 +60,9 @@ fn run_playback(
     let mut queue = VecDeque::<u8>::with_capacity(MAX_QUEUE_FRAMES * 8);
     let mut pcm = Vec::<f32>::with_capacity(PLAYBACK_DECODE_FRAMES * 2);
     let mut status = PlaybackStatus::Playing;
-    let mut source_eof = false;
-    let mut tail_flushed = false;
+    // At EOF, track silence still to feed and silence already fed. The PCM buffer and
+    // render queue keep their original fixed caps even for the 8,191-frame DSP tail.
+    let mut tail: Option<(usize, usize)> = None;
 
     output.start()?;
     set_playback_state(&state, |snapshot| {
@@ -100,8 +106,7 @@ fn run_playback(
                         processor =
                             new_processor(info.sample_rate, current_vocal_level, current_profile)?;
                         let actual = decoder.seek(target).map_err(|error| error.to_string())?;
-                        source_eof = false;
-                        tail_flushed = false;
+                        tail = None;
                         if resume_after_seek {
                             output.start()?;
                             status = PlaybackStatus::Playing;
@@ -120,7 +125,9 @@ fn run_playback(
                     }
                     Ok(PlaybackCommand::SetProfile(profile)) => {
                         current_profile = profile;
-                        processor.set_profile(profile);
+                        if tail.is_none() {
+                            processor.set_profile(profile);
+                        }
                     }
                     Ok(_) => {}
                     Err(TryRecvError::Empty) => break,
@@ -129,30 +136,36 @@ fn run_playback(
             }
 
             let queued_frames = queue.len() / 8;
-            if !source_eof && queued_frames < MAX_QUEUE_FRAMES - PLAYBACK_DECODE_FRAMES {
+            if tail.is_none() && queued_frames < MAX_QUEUE_FRAMES - PLAYBACK_DECODE_FRAMES {
                 let frames = decoder
                     .read_frames(PLAYBACK_DECODE_FRAMES.min(MAX_READ_FRAMES), &mut pcm)
                     .map_err(|error| error.to_string())?;
                 if frames > 0 {
                     processor.process_stereo_interleaved(&mut pcm);
                     enqueue_processed(&mut queue, &pcm)?;
-                } else if !tail_flushed {
-                    let tail_frames = processor.latency_frames();
+                } else {
+                    tail = Some((processor.drain_latency_frames(), 0));
+                }
+            }
+            if let Some((remaining, fed)) = &mut tail {
+                while *remaining > 0 && queue.len() / 8 < MAX_QUEUE_FRAMES {
+                    let room = MAX_QUEUE_FRAMES - queue.len() / 8;
+                    let frames = (*remaining).min(room).min(PLAYBACK_DECODE_FRAMES);
                     pcm.clear();
-                    pcm.resize(tail_frames.saturating_mul(2), 0.0);
+                    pcm.resize(frames * 2, 0.0);
                     processor.process_stereo_interleaved(&mut pcm);
                     enqueue_processed(&mut queue, &pcm)?;
-                    tail_flushed = true;
-                    source_eof = true;
-                } else {
-                    source_eof = true;
+                    *remaining -= frames;
+                    *fed += frames;
                 }
             }
 
+            let source_eof = tail.is_some_and(|(remaining, _)| remaining == 0);
             let device_pending = output.render(&mut queue, source_eof)?;
             let queued_after_write = (queue.len() / 8) as u64;
             let audible_position = decoder
                 .position_frames()
+                .saturating_add(tail.map_or(0, |(_, fed)| fed as u64))
                 .saturating_sub(queued_after_write)
                 .saturating_sub(device_pending)
                 .saturating_sub(processor.latency_frames() as u64);
@@ -192,9 +205,9 @@ fn new_processor(
     sample_rate: u32,
     vocal_level: u8,
     profile: ClassicSuppressionProfile,
-) -> Result<SpectralCenterSuppressor, String> {
+) -> Result<ClassicEngine, String> {
     let level = VocalLevel::new(vocal_level.min(100) as f32 / 100.0).map_err(str::to_string)?;
-    Ok(SpectralCenterSuppressor::new(sample_rate, level, profile))
+    Ok(ClassicEngine::new(sample_rate, level, profile))
 }
 
 pub(super) fn enqueue_processed(queue: &mut VecDeque<u8>, pcm: &[f32]) -> Result<(), String> {

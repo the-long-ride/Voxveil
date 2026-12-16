@@ -28,6 +28,11 @@ mod virtual_endpoint;
 
 #[cfg(windows)]
 mod relay;
+#[cfg(any(windows, test))]
+mod playback_contract;
+#[cfg(all(not(windows), test))]
+#[path = "playback_worker.rs"]
+mod playback_worker_test_host;
 #[cfg(windows)]
 mod playback;
 #[cfg(windows)]

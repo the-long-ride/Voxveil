@@ -123,3 +123,61 @@ fn idle_top_up_is_bounded_and_does_not_change_the_reserve_target() {
     queue.render_queue().clear();
     assert_eq!(queue.idle_fill_frames(0), MAX_CAPTURE_FRAMES);
 }
+
+#[test]
+fn classic_isolation_uses_the_separator_through_the_real_relay_pcm_path() {
+    use voxveil_audio_core::AudioProcessor;
+    use voxveil_types::ClassicSuppressionProfile as Profile;
+
+    for (rate, expected_latency) in [(44_100, 4_095), (48_000, 4_095), (96_000, 8_191)] {
+        let mut processor = RelayProcessor::new(rate, 100, Profile::Isolation, Default::default());
+        assert_eq!(
+            processor.runtime_state(),
+            crate::relay_engine::RelayRuntimeState::Running
+        );
+        assert_eq!(
+            processor.dsp.latency_frames(),
+            expected_latency,
+            "{rate} Hz"
+        );
+        let mut warmup = vec![0; (expected_latency + 1) * 2 * FRAME_BYTES];
+        processor.process(&mut warmup, true).unwrap();
+        let mut impulse: Vec<u8> = [0.5f32, -0.5]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        processor.process(&mut impulse, false).unwrap();
+        assert!(impulse.iter().all(|byte| *byte == 0));
+        let mut remainder = vec![0; expected_latency * FRAME_BYTES];
+        for chunk in remainder.chunks_mut(256 * FRAME_BYTES) {
+            chunk.fill(255); // WASAPI's silent flag, not the incoming bytes, must supply silence.
+            processor.process(chunk, true).unwrap();
+        }
+        let last = (expected_latency - 1) * FRAME_BYTES;
+        assert!(
+            remainder[..last]
+                .chunks_exact(4)
+                .all(|v| f32::from_le_bytes(v.try_into().unwrap()).abs() < 1.0e-6)
+        );
+        assert!(
+            (f32::from_le_bytes(remainder[last..last + 4].try_into().unwrap()) - 0.5).abs()
+                < 1.0e-5
+        );
+    }
+}
+
+#[test]
+fn an_ai_relay_request_keeps_the_existing_low_delay_classic_fallback() {
+    use voxveil_audio_core::AudioProcessor;
+    use voxveil_types::{ClassicSuppressionProfile as Profile, ProcessingEngineKind};
+
+    let options = crate::RelayAiOptions {
+        engine: ProcessingEngineKind::Ai,
+        ..Default::default()
+    };
+    let mut processor = RelayProcessor::new(48_000, 0, Profile::Balanced, options);
+    processor.set_profile(Profile::Isolation);
+    let mut audio = vec![0; 12_000 * FRAME_BYTES];
+    processor.process(&mut audio, true).unwrap();
+    assert_eq!(processor.dsp.latency_frames(), 511);
+}

@@ -6,17 +6,11 @@ use wasapi::{
 };
 
 use crate::device::EndpointDescriptor;
+pub(super) use crate::playback_contract::PlaybackOutput;
 use crate::virtual_endpoint::is_virtual_endpoint;
 
 const MAX_RENDER_FRAMES: usize = 8_192;
 const WASAPI_BUFFER_HNS: i64 = 200_000;
-
-pub(super) trait PlaybackOutput {
-    fn start(&mut self) -> Result<(), String>;
-    fn stop(&mut self) -> Result<(), String>;
-    fn reset(&mut self) -> Result<(), String>;
-    fn render(&mut self, queue: &mut VecDeque<u8>, source_eof: bool) -> Result<u64, String>;
-}
 
 pub(super) struct WasapiOutput {
     render: AudioRenderClient,

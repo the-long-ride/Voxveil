@@ -8,10 +8,10 @@ use std::thread::{self, JoinHandle};
 use voxveil_types::{AudioPlaybackSnapshot, AudioPlaybackStatus, ClassicSuppressionProfile};
 
 use crate::device::EndpointDescriptor;
+use crate::playback_contract::{PlaybackCommand, set_playback_state};
+#[cfg(test)]
+use crate::playback_contract::MAX_QUEUE_FRAMES;
 use crate::virtual_endpoint::is_virtual_endpoint;
-
-const PLAYBACK_DECODE_FRAMES: usize = 2_048;
-const MAX_QUEUE_FRAMES: usize = 8_192;
 
 #[path = "playback_ai.rs"]
 mod playback_ai;
@@ -23,16 +23,6 @@ use playback_worker::run_playback_worker;
 
 pub type OwnedPlaybackSnapshot = AudioPlaybackSnapshot;
 pub type PlaybackStatus = AudioPlaybackStatus;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum PlaybackCommand {
-    Pause,
-    Resume,
-    Seek(u64),
-    Stop,
-    SetVocalLevel(u8),
-    SetProfile(ClassicSuppressionProfile),
-}
 
 struct PlaybackHandle {
     ai_model: Option<voxveil_types::AiModel>,
@@ -212,17 +202,6 @@ fn snapshot_from(state: &Arc<Mutex<OwnedPlaybackSnapshot>>) -> OwnedPlaybackSnap
         Ok(snapshot) => snapshot.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
     }
-}
-
-fn set_playback_state(
-    state: &Arc<Mutex<OwnedPlaybackSnapshot>>,
-    update: impl FnOnce(&mut OwnedPlaybackSnapshot),
-) {
-    let mut snapshot = match state.lock() {
-        Ok(snapshot) => snapshot,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    update(&mut snapshot);
 }
 
 #[cfg(test)]
