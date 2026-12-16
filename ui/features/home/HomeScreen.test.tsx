@@ -4,14 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { getI18n } from '../../i18n';
 import type { VoxveilModel } from '../../app/useVoxveilState';
 import { nativeState } from '../../app/voxveilStateTestFixtures';
-import type { ProcessingBackendStatus, WindowsInterceptionKind } from '../../lib/types';
+import type { ProcessingBackendStatus, VoxveilState, WindowsInterceptionKind } from '../../lib/types';
 import { HomeScreen } from './HomeScreen';
 
-function renderHome(backendKind: WindowsInterceptionKind, backendStatus: ProcessingBackendStatus, canStartProcessing: boolean, backendDetail = 'Relay is configured and ready to start', aiReady = false, fileRoute = false) {
+function renderHome(backendKind: WindowsInterceptionKind, backendStatus: ProcessingBackendStatus, canStartProcessing: boolean, backendDetail = 'Relay is configured and ready to start', aiReady = false, fileRoute = false, overrides: Partial<VoxveilState> = {}) {
   const model: VoxveilModel = {
     state: {
       ...nativeState, audioRouteChoice: fileRoute ? 'owned-file-playback' : 'legacy-automatic', masterEnabled: false,
-      backendKind, backendStatus, backendDetail,
+      backendKind, backendStatus, backendDetail, ...overrides,
     },
     canStartProcessing,
     systemAudioEndpoints: [], physicalOutputs: [],
@@ -71,4 +71,44 @@ describe('Home readiness notice', () => {
     renderHome('endpoint-relay', 'faulted', false);
     expect(screen.getByText('Processing unavailable')).toBeInTheDocument();
   });
+});
+
+
+describe('Isolation’s active-route latency', () => {
+  const isolation = { engine: 'dsp', classicSuppressionProfile: 'isolation' } as const;
+
+  it('uses the fixed 4,095-sample delay for actual 48 kHz file playback', () => {
+    renderHome('endpoint-relay', 'ready', false, '', false, true, {
+      ...isolation, playback: { ...nativeState.playback, sampleRate: 48_000 },
+    });
+    expect(screen.getByText('~85 ms')).toBeInTheDocument();
+  });
+
+  it('reports an estimate for a ready relay with an unknown exact sample rate', () => {
+    renderHome('voxveil-cable-relay', 'ready', true, '', false, false, isolation);
+    expect(screen.getByText('~90 ms')).toBeInTheDocument();
+  });
+
+  it('does not claim the separator delay on the native APO fallback', () => {
+    renderHome('apo', 'ready', true, '', false, false, isolation);
+    expect(screen.getByText('~42 ms')).toBeInTheDocument();
+  });
+
+  it('keeps the existing live AI estimate when AI is running', () => {
+    renderHome('endpoint-relay', 'ready', true, '', false, false, { ...isolation, engine: 'auto', systemAiStatus: 'running' });
+    expect(screen.getByText('~12458 ms')).toBeInTheDocument();
+  });
+});
+
+it('shows the ordinary system instructions when no audio component is installed', () => {
+  renderHome('endpoint-relay', 'component-required', false, '', false, false, { backendDetail: null });
+  expect(screen.getByText('Processing unavailable')).toBeInTheDocument();
+  expect(screen.getAllByText(/Voxveil uses its native APO/).length).toBeGreaterThan(0);
+});
+
+it('keeps the existing buffering notice and system AI estimate', () => {
+  renderHome('endpoint-relay', 'ready', true, '', true, false, {
+    ai: { model: 'mdx-inst-hq3', systemWide: true }, systemAiStatus: 'buffering',
+  });
+  expect(screen.getByText('~12458 ms')).toBeInTheDocument();
 });

@@ -5,7 +5,7 @@ export type AudioPlaybackStatus = 'stopped' | 'loading' | 'buffering' | 'playing
 export type AiModelId = 'spleeter-2stems-fp16' | 'mdx-inst-hq3';
 export interface AiPreferences { model: AiModelId; systemWide: boolean }
 export type SystemAiStatus = 'off' | 'buffering' | 'running' | 'dsp-selected' | 'model-unsupported' | 'unavailable' | 'fell-behind' | 'failed' | 'apo-active';
-export type ClassicSuppressionProfile = 'music-preservation' | 'balanced' | 'strong';
+export type ClassicSuppressionProfile = 'music-preservation' | 'balanced' | 'strong' | 'isolation';
 export type OutputMode = 'physical' | 'virtual' | 'both';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ProcessingLoad = 'idle' | 'low' | 'medium' | 'high';
