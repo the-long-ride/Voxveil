@@ -6,7 +6,7 @@ Classic DSP is a first-class Voxveil engine and must remain useful with no AI mo
 
 ## Current algorithm
 
-The Windows relay uses a persistent adaptive STFT stereo-center suppressor. One processor instance is owned for the lifetime of the audio stream so FFT tables, overlap-add buffers, previous-bin magnitudes, gain smoothing, and profile state survive packet boundaries.
+The Windows relay and owned-file playback run `ClassicEngine`, which uses the persistent adaptive STFT stereo-center suppressor for Music preservation, Balanced and Strong, and `VocalSeparator` for Vocal isolation. One processor instance is owned for the lifetime of the audio stream so FFT tables, overlap-add buffers, previous-bin magnitudes, gain smoothing, and profile state survive packet boundaries.
 
 Processing geometry is fixed at a 512-frame transform with a 128-frame hop. For each frequency bin the processor estimates center likelihood from left/right magnitude balance and phase coherence, then attenuates the mid component while preserving the side component. The mask also applies:
 
@@ -49,9 +49,19 @@ Strong is opt-in and trades centered-instrument preservation for deeper center a
 
 The Strong thresholds are engineering starting points, not a release-quality claim. The controlled and natural-mix evaluation in `docs/testing/classic-dsp-evaluation.md` must compare Balanced and Strong at matched levels and report accompaniment damage before Strong is promoted beyond an opt-in profile.
 
-The profile can be changed while processing is active without restarting the stream or rebuilding the processor. A Balanced → Music preservation transition, or any change to or from Strong, resets retained smoothed spectral gains to unity before the new mask settles through normal smoothing. Music preservation → Balanced keeps the retained gains and normal smoothing.
+The three legacy profiles can change while processing is active without restarting the stream or rebuilding the processor. A Balanced → Music preservation transition, or any change to or from Strong, resets retained smoothed spectral gains to unity before the new mask settles through normal smoothing. Music preservation → Balanced keeps the retained gains and normal smoothing.
 
 On Windows, the selected Classic DSP profile is persisted in the nonessential `windows-audio.json` preferences and restored on the next application start. Existing preference files that predate the profile field default to Music preservation. A live profile change updates the backend first, then persists the selection, then commits AppState; if persistence fails, Voxveil attempts to restore the previous live profile instead of reporting a saved selection that is not actually durable.
+
+### Vocal isolation
+
+An opt-in, non-AI profile served by `VocalSeparator` (`crates/voxveil-dsp/src/separator/`) on the Classic DSP relay and owned-file playback. It uses a 4,096-point STFT with a 1,024-frame hop (8,192/2,048 above 50 kHz). The fixed algorithm delay is 4,095 or 8,191 samples: roughly 85–93 ms at 44.1, 48, 88.2, and 96 kHz. Device and queue latency are separate. The engine tracks one predominant centered pitch, reduces voiced harmonics and nearby unvoiced energy, and applies a side-channel vocal-reverb mask. The mask protects low bass and much of the stereo accompaniment without promising that every instrument is preserved.
+
+`ClassicEngine` switches between the legacy and separator paths without restarting the stream. It warms the incoming engine and fades over 20 ms; quick reversals preserve both histories and reverse the blend rather than dropping a partly audible path. The two paths have different fixed latencies, so a live transition is not sample-aligned. Zero pre-roll preserves the first sample at full Vocal and after seeking; file playback drains longer separator tails without expanding the original bounded queue.
+
+The native APO and the fallback on an AI-configured relay use the existing low-delay Strong profile when Isolation is selected. This does not modify the AI processing path, the APO wire format, route selection, installer behavior, or the Music preservation default. With audio going through the Windows APO, Isolation does not bring the separator onto that route.
+
+Limits: follows one predominant voice; harmonies and choirs can remain. A centered lead instrument such as saxophone or synth may be attenuated like a voice. Mono mixes have no usable stereo position evidence. See [separator evaluation](../../testing/separator-evaluation.md) for the controlled gate and current verification limitations.
 
 ## Native APO implementation boundary
 
@@ -71,11 +81,11 @@ The APO must never return to full-band hard center cancellation. A spectral APO 
 
 ## Quality boundary
 
-Classic DSP is stereo-position/spectral suppression, not semantic source separation. It cannot perfectly distinguish a centered singer from centered instruments in all mixes. The three profiles expose different suppression and protection tradeoffs; their names do not imply a universal ordering of vocal reduction.
+Classic DSP is stereo-position/spectral suppression, not semantic source separation. It cannot perfectly distinguish a centered singer from centered instruments in all mixes. The four profiles expose different suppression and protection tradeoffs; their names do not imply a universal ordering of vocal reduction.
 
 ## Validation protocol
 
-Use `docs/testing/classic-dsp-fixture-corpus.md` for the approved fixture provenance/license boundary and `docs/testing/classic-dsp-evaluation.md` for repeatable real-audio A/B evaluation. The repository includes the dependency-free `voxveil-dsp` example `classic_dsp_raw`, which renders raw stereo f32 input with fixed-latency compensation so Music preservation and Balanced outputs stay sample-aligned with the source fixture.
+Use `docs/testing/classic-dsp-fixture-corpus.md` for the approved fixture provenance/license boundary and `docs/testing/classic-dsp-evaluation.md` for repeatable real-audio A/B evaluation. The repository includes the dependency-free `voxveil-dsp` example `classic_dsp_raw`, which renders raw stereo f32 input with fixed-latency compensation so rendered outputs stay sample-aligned with the source fixture.
 
 Quantitative tuning must use the controlled corpus matrix with independent native 44.1 kHz and 48 kHz fixtures. Subjective release acceptance must also include independently licensed natural production mixes; controlled mixtures alone are not sufficient evidence for reverb, mastering, doubles, or production-artifact behavior.
 

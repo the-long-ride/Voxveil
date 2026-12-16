@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { classicIsolationLatency } from '../../app/estimatedLatency';
 import { ScreenIntro } from '../../components/ScreenIntro';
 import { RangeControl } from '../../components/RangeControl';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -34,6 +35,12 @@ export function HomeScreen({ model, aiModelReady }: { model: VoxveilModel; aiMod
   const { state } = model;
   const fileRouteSelected = state.audioRouteChoice === 'owned-file-playback';
   const aiRelayActive = state.systemAiStatus === 'running' || state.systemAiStatus === 'buffering';
+  const latencyEstimate = aiRelayActive && !fileRouteSelected ? 12458
+    : classicIsolationLatency(state, aiModelReady) ?? (
+      fileRouteSelected && state.engine !== 'dsp' && aiModelReady
+        ? (state.ai?.model === 'mdx-inst-hq3' ? 5921 : 11958)
+        : state.estimatedLatencyMs
+    );
   const showSystemAudio = !fileRouteSelected && (state.backendStatus === 'component-required'
     || state.backendStatus === 'routing-required'
     || state.backendKind !== null
@@ -96,7 +103,7 @@ export function HomeScreen({ model, aiModelReady }: { model: VoxveilModel; aiMod
       {!aiModelReady && <p className="privacy-note">{t('aiPlayer.notReady')}</p>}
       <p className="privacy-note">{t('aiPlayer.playerOnly')}</p>
       <div className="status-strip" aria-label={t('status.current')}>
-        <div><span>{t('status.latency')}</span><strong className="mono">~{aiRelayActive && !fileRouteSelected ? 12458 : fileRouteSelected && state.engine !== 'dsp' && aiModelReady ? (state.ai?.model === 'mdx-inst-hq3' ? 5921 : 11958) : state.estimatedLatencyMs} ms</strong></div>
+        <div><span>{t('status.latency')}</span><strong className="mono">~{latencyEstimate} ms</strong></div>
         <div><span>{t('status.load')}</span><strong>{t(loadLabelKey(state.load))}</strong></div>
         <div><span>{t('status.output')}</span><strong>{state.physicalOutput}</strong></div>
       </div>
