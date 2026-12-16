@@ -11,6 +11,18 @@ export const stoppedPlayback: AudioPlaybackSnapshot = {
   error: null,
 };
 
+export function makePlayingFlacSnapshot(): AudioPlaybackSnapshot {
+  return {
+    ...stoppedPlayback,
+    status: 'playing',
+    fileName: 'song.flac',
+    sampleRate: 48_000,
+    totalFrames: 96_000,
+    outputEndpointId: 'native-output',
+    outputName: 'Native Output',
+  };
+}
+
 export const nativeState: VoxveilState = {
   edition: 'pro-system',
   windowsAudioRoutesAvailable: true,

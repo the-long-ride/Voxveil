@@ -13,8 +13,8 @@ test('workspace includes isolated Windows audio crate', async () => {
 test('Windows audio crate keeps exact approved dependencies only on Windows', async () => {
   const cargo = await read('crates/voxveil-windows-audio/Cargo.toml');
   assert.match(cargo, /\[target\.'cfg\(windows\)'\.dependencies\]/);
-  assert.match(cargo, /wasapi\s*=\s*"=0\.23\.0"/);
-  assert.match(cargo, /serde_json\s*=\s*"=1\.0\.151"/);
+  assert.match(cargo, /wasapi\s*=\s*"=0\.25\.0"/);
+  assert.match(cargo, /serde_json\s*=\s*"=1\.0\.157"/);
   assert.match(cargo, /windows\s*=\s*\{\s*version\s*=\s*"=0\.62\.2"/);
 });
 

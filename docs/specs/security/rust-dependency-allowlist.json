@@ -23,12 +23,12 @@
       "commercialUse": true
     },
     "tauri": {
-      "version": "2.11.5",
+      "version": "2.13.1",
       "license": "MIT OR Apache-2.0",
       "commercialUse": true
     },
     "tauri-build": {
-      "version": "2.6.3",
+      "version": "2.8.1",
       "license": "MIT OR Apache-2.0",
       "commercialUse": true
     },
@@ -63,7 +63,7 @@
       "commercialUse": true
     },
     "serde_json": {
-      "version": "1.0.151",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "commercialUse": true
     },
@@ -73,7 +73,7 @@
       "commercialUse": true
     },
     "wasapi": {
-      "version": "0.23.0",
+      "version": "0.25.0",
       "license": "MIT",
       "commercialUse": true
     },
